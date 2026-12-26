@@ -23,6 +23,7 @@ import {
 const MINUTE = 60 * 1000;
 const RUN_ACCOUNT = "github-actions[bot]";
 const HOME = "<title>home</title>";
+const RUN_URL = "https://example.com/run";
 
 const idOf = (name) =>
   createHash("sha1").update(`commit ${name}`).digest("hex");
@@ -126,7 +127,7 @@ class World {
     let read = false;
     await recordRun({
       sha: idOf(name),
-      runUrl: "https://example.com/run",
+      runUrl: RUN_URL,
       github: {
         jobs: async () => this.jobs,
         jobLog: async () => this.log,
@@ -136,28 +137,34 @@ class World {
           this.afterList(lookUp(id));
           return statuses;
         },
-        trackedCommits: async () => {
+        trackedCommits: async (head) => {
           this.beforeTracked();
           return new Map(
-            [...this.statuses].map(([commit, statuses]) => [
-              idOf(commit),
-              ["delivery/change", "delivery/lag", "delivery/site"].flatMap(
-                (wanted) =>
-                  statuses
-                    .filter(({ context }) => context === wanted)
-                    .slice(0, 1)
-                    .map(({ context, description, created_at }) => ({
-                      context,
-                      description,
-                      created_at,
-                    })),
-              ),
-            ]),
+            [...this.statuses]
+              .filter(([name]) => this.contains(lookUp(head), name))
+              .map(([commit, statuses]) => [
+                idOf(commit),
+                ["delivery/change", "delivery/lag", "delivery/site"].flatMap(
+                  (wanted) =>
+                    statuses
+                      .filter(({ context }) => context === wanted)
+                      .slice(0, 1)
+                      .map(({ context, description, created_at }) => ({
+                        context,
+                        description,
+                        created_at,
+                      })),
+                ),
+              ]),
           );
         },
-        createStatus: async (id, { context, state, description }) => {
+        createStatus: async (
+          id,
+          { context, state, description, target_url },
+        ) => {
           assert.ok(description.length <= 140, description);
           assert.equal(state, colorOf(context, description), description);
+          assert.equal(target_url, RUN_URL);
           this.beforeWrite(lookUp(id), description);
           this.calls.push(`write ${lookUp(id)} ${context}`);
           return this.write(
@@ -882,6 +889,16 @@ test("reads a revision only from a whole body that is one commit id", async () =
     );
   }
   assert.deepEqual(await read(HOME), { kind: "home page" });
+
+  for (const [error, reason] of [
+    [new TypeError("fetch failed"), "error"],
+    [new DOMException("too late", "TimeoutError"), "timeout"],
+  ]) {
+    const failing = readRevision(async () => {
+      throw error;
+    });
+    assert.deepEqual(await failing, { kind: "no reply", reason });
+  }
 });
 
 test("asks git which commit contains which", (t) => {
@@ -925,6 +942,10 @@ test("asks git which commit contains which", (t) => {
   assert.equal(repository.main().length, 4);
   assert.ok(!repository.main().includes(side));
   assert.equal(repository.contains(repository.main().at(-1), side), true);
+
+  // What git cannot answer is no answer.
+  assert.throws(() => repository.contains(third, X), /Could not compare/u);
+  assert.throws(() => gitRepository(origin).main(), /Could not list main/u);
 
   rmSync(origin, { recursive: true });
   assert.equal(repository.fetchMain(), false);
