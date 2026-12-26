@@ -127,7 +127,7 @@ class Records {
     return {
       ...parseLine(newest.description),
       line: newest.description,
-      buried: deliveries.length > 0 && deliveries[0] !== changes[0],
+      buried: newest !== changes[0],
       deliveredAt: Date.parse(deliveries.at(-1)?.created_at),
       lag: lag?.description,
     };
@@ -183,7 +183,8 @@ class Records {
   }
 
   /**
-   * Read all statuses of a commit again. A status already seen stays, even if the reply lacks it.
+   * Read all statuses of a commit again. A status already seen with its id
+   * stays, even if the reply lacks it.
    * @param {string} sha - The commit.
    * @returns {Promise<object[]>} The statuses, newest first.
    */
@@ -274,6 +275,7 @@ class Records {
  */
 async function settle(records, served, contains) {
   const settled = [];
+  // Newest first: a commit that is settled here can carry the ones before it.
   for (const sha of records.recorded.toReversed()) {
     const { uncertain, finished } = records.of(sha);
     if (!uncertain) continue;

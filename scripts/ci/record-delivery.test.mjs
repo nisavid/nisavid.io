@@ -569,6 +569,14 @@ test("settles nothing by a commit that a failed fetch left unknown", async () =>
   world.serves = "B";
   await world.run("B");
   assert.equal(world.records.lines.B, "Delivered: the site serves B");
+
+  // Nor does one that shows an earlier delivery.
+  world.serves = "A";
+  await world.run("B");
+  assert.equal(
+    world.records.site,
+    "B Differs: the site serves A, last recorded delivery was B",
+  );
 });
 
 const stoppedDeploy = {
@@ -688,6 +696,21 @@ for (const [outcome, jobs, minutes] of [
   });
 }
 
+test("settles a stopped deploy through the later one that the read settles", async () => {
+  const world = await firstDelivered("X", "A", "B", "C");
+  world.jobs = stoppedDeploy;
+  await world.run("A");
+  world.jobs = finishedDeploy;
+  world.serves = "error";
+  await world.run("B");
+  world.serves = "B";
+  await world.run("C");
+  assert.equal(world.records.lines.A, "Delivered: the site serves B");
+  assert.equal(world.records.lines.B, "Delivered: the site serves B");
+  assert.doesNotMatch(world.records.lags.A, /carried/u);
+  assert.match(world.records.lines.C, /^Uncertain:/u);
+});
+
 test("sees a commit that landed during a check without a reply", async () => {
   const world = mainOf("A", "B");
   world.main = ["A"];
@@ -736,7 +759,6 @@ test("compares a read with the delivery recorded before it", async () => {
     world.clock += 1000; // The other job's line comes after this read.
     return body;
   };
-  world.clock = undefined;
   await world.run("B");
   assert.equal(world.records.site, "C the site serves B");
 
@@ -1115,6 +1137,7 @@ test("starts a lag at the merge, or at the push of a commit without one", async 
     clientFor((path, page, body, query) => {
       if (path.endsWith("/pulls")) return pulls;
       assert.equal(query.get("event"), "push");
+      assert.equal(query.get("head_sha"), A);
       return { workflow_runs: runs };
     }).client.landedAt(A);
   const runs = [
