@@ -186,14 +186,37 @@ jobs:
         run:
           pnpm exec firebase deploy --project xenon-sentry-395319 --only
           hosting,functions --non-interactive
-      - name: Record successful deployment
-        if: success() && steps.current-main.outputs.deploy == 'true'
-        run: |
-          echo '### Firebase deployment succeeded' >> "$GITHUB_STEP_SUMMARY"
-          echo "Deployed commit $GITHUB_SHA to https://nisavid.io (Hosting and Functions)." >> "$GITHUB_STEP_SUMMARY"
       - name: Remove Functions parameter file
         if: always()
         run: rm -f functions/.env.xenon-sentry-395319
+
+  # The only job that claims a delivery. It finds the jobs above, and the deploy
+  # job's steps, by name: scripts/ci/delivery-rules.mjs holds the names.
+  record-delivery:
+    name: Record delivery
+    needs: [validate, deploy]
+    if: >-
+      always() && github.ref == 'refs/heads/main' && github.event_name !=
+      'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+      - name: Write the run's delivery records
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ci/record-delivery.mjs
 
   # Copied from nisavid/pipelines docs/github-actions/required-gate.yml; keep it as written.
   # prettier-ignore

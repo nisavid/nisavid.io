@@ -1,0 +1,38 @@
+2026-12-26T12:08:58.5147431Z ##[group]Run google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+2026-12-26T12:08:58.5150950Z   CI: true
+2026-12-26T12:08:58.5155419Z ##[endgroup]
+2026-12-26T12:08:58.9296882Z ##[group]Run pnpm exec firebase deploy --project demo-project --only hosting,functions --non-interactive
+2026-12-26T12:08:58.9297425Z [36;1mpnpm exec firebase deploy --project demo-project --only hosting,functions --non-interactive[0m
+2026-12-26T12:08:58.9333860Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-26T12:08:58.9334414Z   CI: true
+2026-12-26T12:08:58.9339841Z   GOOGLE_APPLICATION_CREDENTIALS: /home/runner/work/nisavid.io/nisavid.io/gha-creds-example.json
+2026-12-26T12:08:58.9341702Z ##[endgroup]
+2026-12-26T12:09:01.3172418Z [1m[37m===[39m Deploying to 'demo-project'...[22m
+2026-12-26T12:09:01.3173224Z [36m[1mi [22m[39m deploying [1mfunctions, hosting[22m
+2026-12-26T12:09:04.6025762Z [32m[1m✔ [22m[39m [32m[1mfunctions:[22m[39m Finished running [1mpredeploy[22m script.
+2026-12-26T12:09:04.8987701Z [36m[1mi  functions:[22m[39m preparing codebase [1mdefault[22m for deployment
+2026-12-26T12:09:11.2725516Z [36m[1mi  functions:[22m[39m preparing [1mfunctions[22m directory for uploading...
+2026-12-26T12:09:13.3155182Z [32m[1m✔  functions:[22m[39m [1mfunctions[22m source uploaded successfully
+2026-12-26T12:09:13.3163693Z [36m[1mi  hosting[demo-project]:[22m[39m beginning deploy...
+2026-12-26T12:09:13.3235312Z [36m[1mi  hosting[demo-project]:[22m[39m found 14 files in [1mdist[22m
+2026-12-26T12:09:14.2761302Z [36m[1mi  hosting:[22m[39m upload complete
+2026-12-26T12:09:14.2761859Z [32m[1m✔  hosting[demo-project]:[22m[39m file upload complete
+2026-12-26T12:09:14.7633281Z [36m[1mi  functions:[22m[39m updating Node.js 22 (2nd Gen) function [1mcontact(us-central1)[22m...
+2026-12-26T12:10:02.8297095Z [32m[1m✔ [22m[39m [1m[32mfunctions[contact(us-central1)][39m[22m Successful update operation.
+2026-12-26T12:10:03.0248095Z [36m[1mi  hosting[demo-project]:[22m[39m finalizing version...
+2026-12-26T12:10:03.3077480Z [32m[1m✔  hosting[demo-project]:[22m[39m version finalized
+2026-12-26T12:10:03.3078040Z [36m[1mi  hosting[demo-project]:[22m[39m releasing new version...
+2026-12-26T12:10:03.6208332Z [32m[1m✔  hosting[demo-project]:[22m[39m release complete
+2026-12-26T12:10:03.6210908Z [32m[1m✔ [22m[39m [1m[4mDeploy complete![24m[22m
+2026-12-26T12:10:03.6213394Z [1mProject Console:[22m https://console.firebase.google.com/project/demo-project/overview
+2026-12-26T12:10:03.6214480Z [1mHosting URL:[22m https://demo-project.web.app
+2026-12-26T12:10:03.6775475Z ##[group]Run rm -f functions/.env.demo-project
+2026-12-26T12:10:03.6775793Z [36;1mrm -f functions/.env.demo-project[0m
+2026-12-26T12:10:03.6812210Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-26T12:10:03.6812611Z   CI: true
+2026-12-26T12:10:03.6818048Z   GOOGLE_APPLICATION_CREDENTIALS: /home/runner/work/nisavid.io/nisavid.io/gha-creds-example.json
+2026-12-26T12:10:03.6820041Z ##[endgroup]
+2026-12-26T12:10:03.6965543Z Post job cleanup.
+2026-12-26T12:10:03.7841816Z Post job cleanup.
+2026-12-26T12:10:03.8912117Z Post job cleanup.
+2026-12-26T12:10:04.0249367Z Post job cleanup.
