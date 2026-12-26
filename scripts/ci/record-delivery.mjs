@@ -272,18 +272,19 @@ class Records {
    * @param {string} sha - The commit.
    * @param {import("./delivery-rules.mjs").Line} line - The line.
    * @param {string} outcome - The outcome of the run or, for a line that settles, "finished".
+   * @param {string} link - The address of the run that the line links to.
    * @returns {Promise<boolean>} False if the commit kept another line instead.
    */
-  async writeLine(sha, line, outcome) {
+  async writeLine(sha, line, outcome, link = this.#runUrl) {
     await this.look(sha);
     if (keepsLine(this.of(sha)?.line, outcome)) return false;
-    const own = await this.write(sha, CHANGE, line);
+    const own = await this.write(sha, CHANGE, line, link);
     await this.look(sha);
     const { delivered, line: present } = this.of(sha);
     if (delivered) return present === line.description;
     // A write that is retried can leave the run's own line there twice.
     const isOwn = ({ target_url: url, description }) =>
-      url === this.#runUrl && description === line.description;
+      url === link && description === line.description;
     const changes = this.#statuses
       .get(sha)
       .filter(({ context }) => context === CHANGE);
@@ -338,15 +339,19 @@ async function settle(records, served, contains) {
   for (const sha of records.recorded.toReversed()) {
     const { uncertain, finished } = records.of(sha);
     if (!uncertain) continue;
-    // A later recorded delivery comes before the read, and gives the commit its own words.
+    // A later recorded delivery comes before the read, and gives the commit its own words
+    // and link: this run may have read nothing.
     const carrier = records.carrierOf(sha);
     let line;
+    let link;
     if (carrier !== undefined) {
-      line = statusLine("success", records.of(carrier).line);
+      const delivery = records.of(carrier);
+      line = statusLine("success", delivery.line);
+      link = delivery.url;
     } else if (finished && served && contains(served, sha)) {
       line = deliveredLine(served);
     }
-    if (line && (await records.writeLine(sha, line, "finished"))) {
+    if (line && (await records.writeLine(sha, line, "finished", link))) {
       settled.push(sha);
     }
   }
@@ -635,7 +640,7 @@ export function githubClient(env, sleep, request = fetch, now = Date.now) {
         repository(owner: $owner, name: $name) { object(oid: $head) { ... on Commit {
           history(first: 100, after: $after) {
             pageInfo { hasNextPage endCursor }
-            nodes { oid status { contexts { context description createdAt } } }
+            nodes { oid status { contexts { context description targetUrl createdAt } } }
           }
         } } }
       }`;
@@ -649,7 +654,11 @@ export function githubClient(env, sleep, request = fetch, now = Date.now) {
         const { nodes, pageInfo } = reply.data.repository.object.history;
         for (const { oid, status } of nodes) {
           const contexts = deliveryStatuses(status?.contexts ?? []).map(
-            ({ createdAt, ...rest }) => ({ ...rest, created_at: createdAt }),
+            ({ targetUrl, createdAt, ...rest }) => ({
+              ...rest,
+              target_url: targetUrl,
+              created_at: createdAt,
+            }),
           );
           if (contexts.length > 0) tracked.set(oid, contexts);
         }

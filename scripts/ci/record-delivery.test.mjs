@@ -150,11 +150,14 @@ class World {
                     statuses
                       .filter(({ context }) => context === wanted)
                       .slice(0, 1)
-                      .map(({ context, description, created_at }) => ({
-                        context,
-                        description,
-                        created_at,
-                      })),
+                      .map(
+                        ({ context, description, target_url, created_at }) => ({
+                          context,
+                          description,
+                          target_url,
+                          created_at,
+                        }),
+                      ),
                 ),
               ]),
           );
@@ -165,11 +168,12 @@ class World {
         ) => {
           assert.ok(description.length <= 140, description);
           assert.equal(state, colorOf(context, description), description);
-          // Only a line that is written again can link to another run.
+          // Only a line that is written again, on its commit or on one that it settles, can link
+          // to another run.
           assert.ok(
             target_url.split("#")[0] === runUrl ||
-              this.statuses
-                .get(lookUp(id))
+              [...this.statuses.values()]
+                .flat()
                 .some(
                   (status) =>
                     status.description === description &&
@@ -869,6 +873,54 @@ test("settles a stopped deploy through the later one that the read settles", asy
   assert.match(world.records.lines.C, /^Uncertain:/u);
 });
 
+for (const [died, order] of [
+  ["B", ["A", "B"]], // B's job leaves A uncertain, and B without a lag.
+  ["A", ["B", "A"]], // A's job comes last, and leaves A uncertain. B has its lag.
+]) {
+  test(`links a settled line to the run that saw the delivery, after the job of ${died} died`, async () => {
+    const world = mainOf("A", "B", "C");
+    world.serves = "B";
+    for (const name of order) {
+      world.time += 10 * MINUTE;
+      world.jobs = name === "A" ? stoppedDeploy : finishedDeploy;
+      if (name !== died) {
+        await world.run(name, `${RUN_URL}/${name}`);
+        continue;
+      }
+      world.beforeWrite = () => {
+        world.beforeWrite = () => {
+          throw new Error("the job died");
+        };
+      };
+      await assert.rejects(
+        world.run(name, `${RUN_URL}/${name}`),
+        /the job died/u,
+      );
+      world.beforeWrite = () => undefined;
+    }
+    assert.match(world.records.lines.A, /^Uncertain:/u);
+    assert.equal(world.records.lags.B === undefined, died === "B");
+    const seen = order.indexOf("B") + 1;
+
+    // The run of C reads nothing.
+    world.time = 30 * MINUTE;
+    world.jobs = failedBefore;
+    await world.run("C", `${RUN_URL}/C`);
+    const [settled] = world.statuses
+      .get("A")
+      .filter(({ context }) => context === "delivery/change");
+    assert.equal(settled.description, `Delivered: the site serves ${B}`);
+    assert.equal(
+      settled.target_url,
+      `${RUN_URL}/B#saw=${B}@1970-01-01T00:${seen}0:00.000Z`,
+    );
+    assert.equal(
+      world.records.lags.A,
+      `${seen}0 min 0 s, ended by a run's own check`,
+    );
+  });
+}
+
 test("sees a commit that landed during a check without a reply", async () => {
   const world = mainOf("A", "B");
   world.main = ["A"];
@@ -1444,11 +1496,13 @@ test("reads every page, and only the delivery statuses", async () => {
   const status = (context, description) => ({
     context,
     description,
+    target_url: RUN_URL,
     created_at: at,
   });
   const node = (context, description) => ({
     context,
     description,
+    targetUrl: RUN_URL,
     createdAt: at,
   });
   const first = Array.from({ length: 100 }, () => status("other", null));
@@ -1456,6 +1510,8 @@ test("reads every page, and only the delivery statuses", async () => {
     if (path !== "/graphql") {
       return page === 1 ? first : [status("delivery/lag", null)];
     }
+    // Without the links, a settled line would link to the run that settles it.
+    assert.match(body.query, /\btargetUrl\b/u);
     const { after } = body.variables;
     return {
       data: {
