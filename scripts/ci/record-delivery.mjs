@@ -159,6 +159,7 @@ class Records {
     return {
       ...parseLine(newest.description),
       line: newest.description,
+      url: newest.target_url,
       buried: newest !== changes[0],
       deliveredAt: Date.parse(deliveries.at(-1)?.created_at),
       lag: lag?.description,
@@ -250,22 +251,23 @@ class Records {
 
   /**
    * Look at all statuses of a commit. If another line stands above its newest Delivered line,
-   * write that one again.
+   * write that one again, linked to the run that it came from.
    * @param {string} sha - The commit.
    */
   async look(sha) {
     await this.reload(sha);
     const record = this.of(sha);
     if (record?.buried) {
-      await this.write(sha, CHANGE, statusLine("success", record.line));
+      const line = statusLine("success", record.line);
+      await this.write(sha, CHANGE, line, record.url);
     }
   }
 
   /**
    * Write a record line, unless the commit keeps the one it has. Record jobs can overlap, so the
    * commit is looked at just before and just after. If the newest line that landed in between is
-   * one that the commit keeps, it is written again: a Delivered line by `look`, any other
-   * here, linked to the run that it came from. One that landed after the run's own line stays,
+   * one that the commit keeps, it is written again, linked to the run that it came from: a
+   * Delivered line by `look`, any other here. One that landed after the run's own line stays,
    * unless its job keeps the run's line in turn: that job then writes the run's line again.
    * @param {string} sha - The commit.
    * @param {import("./delivery-rules.mjs").Line} line - The line.

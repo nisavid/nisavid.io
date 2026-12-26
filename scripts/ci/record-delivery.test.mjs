@@ -121,14 +121,14 @@ class World {
     return { lines, lags, site: site && `${site.on} ${site.text}` };
   }
 
-  async run(name) {
+  async run(name, runUrl = RUN_URL) {
     const lookUp = (id) => this.names.get(id) ?? id;
     this.summary = [];
     this.clock = this.time;
     let read = false;
     await recordRun({
       sha: idOf(name),
-      runUrl: RUN_URL,
+      runUrl,
       github: {
         jobs: async () => this.jobs,
         jobLog: async () => this.log,
@@ -167,7 +167,7 @@ class World {
           assert.equal(state, colorOf(context, description), description);
           // Only a line that is written again can link to another run.
           assert.ok(
-            target_url.split("#")[0] === RUN_URL ||
+            target_url.split("#")[0] === runUrl ||
               this.statuses
                 .get(lookUp(id))
                 .some(
@@ -513,11 +513,20 @@ test("writes the Delivered line again after another job's line lands on it", asy
 test("repairs a buried Delivered line that a failed job left", async () => {
   const world = mainOf("A", "B");
   world.serves = "A";
-  await world.run("A");
+  await world.run("A", `${RUN_URL}/A`);
   world.write("A", "delivery/change", "failure", "Not delivered: x", "agent");
   world.jobs = failedBefore;
-  await world.run("B");
-  assert.equal(linesOf(world, "A")[0], "Delivered: the site serves A");
+  await world.run("B", `${RUN_URL}/B`);
+  const [repaired, , original] = world.statuses
+    .get("A")
+    .filter(({ context }) => context === "delivery/change");
+  assert.equal(repaired.description, `Delivered: the site serves ${A}`);
+  // It still links to the run that saw the delivery, with the time of that read.
+  assert.equal(
+    original.target_url,
+    `${RUN_URL}/A#saw=${A}@1970-01-01T00:00:00.000Z`,
+  );
+  assert.equal(repaired.target_url, original.target_url);
   assert.match(world.records.lines.B, /^Not delivered: failed at Install/u);
 });
 
