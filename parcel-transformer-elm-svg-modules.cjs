@@ -16,6 +16,11 @@
  *  2. Applied the comment-following-comma-stripping function to the generated
  *     module code.
  *
+ *  3. Used glob's promise API, and sorted its results, in place of
+ *     `promisify(glob)`.  glob 9 and later return a promise, and glob 10 and
+ *     later export an object, not a function.  glob 9 and later never sort
+ *     their results.
+ *
  * TODO: Fix the bug upstream in `svg2elm` and remove this local version.
  *
  * TODO: Alternatively or additionally, reimplement this transformer to adhere
@@ -35,16 +40,27 @@ const ThrowableDiagnostic = require("@parcel/diagnostic");
 const { Transformer } = require("@parcel/plugin");
 
 const { generateModule } = require("svg2elm");
-const glob = require("glob");
+const { glob } = require("glob");
 const fs = require("fs").promises;
 const path = require("path");
-const { promisify } = require("util");
 
 const { md } = ThrowableDiagnostic;
-const asyncGlob = promisify(glob);
 
 const settle = (promise) =>
   Promise.allSettled([promise]).then(([{ value, reason }]) => [reason, value]);
+
+/**
+ * Find the files that match a glob pattern, in a stable order.
+ *
+ * glob 8 sorted its results by default, but glob 9 and later return them in
+ * the order that the file system walk finds them, which can vary between
+ * runs. Sorting here with the comparison that glob 8 used keeps the generated
+ * Elm modules the same from build to build.
+ * @param {string} pattern - Glob pattern to match.
+ * @returns {Promise<string[]>} Matching paths, sorted.
+ */
+const globSorted = async (pattern) =>
+  (await glob(pattern)).sort((a, b) => a.localeCompare(b, "en"));
 
 /**
  * Remove list separators emitted after SVG comments in generated Elm code.
@@ -78,7 +94,7 @@ module.exports = new Transformer({
       });
 
       // glob for svgs
-      const [globErr, filePaths] = await settle(asyncGlob(inputSvgs, {}));
+      const [globErr, filePaths] = await settle(globSorted(inputSvgs));
       if (globErr) {
         throw new ThrowableDiagnostic({
           diagnostic: {
