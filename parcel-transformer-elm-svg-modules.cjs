@@ -27,6 +27,10 @@
  *     an empty list in both cases, which would silently overwrite a good
  *     module with an empty one.
  *
+ *  5. Failed the build, reporting every module that could not be generated, in
+ *     place of discarding the errors.  The SVGs are watched before the module
+ *     is generated, so that correcting one rebuilds.
+ *
  * TODO: Fix the bug upstream in `svg2elm` and remove this local version.
  *
  * TODO: Alternatively or additionally, reimplement this transformer to adhere
@@ -42,18 +46,13 @@
  * as a side effect.
  */
 
-const ThrowableDiagnostic = require("@parcel/diagnostic");
+const { default: ThrowableDiagnostic, md } = require("@parcel/diagnostic");
 const { Transformer } = require("@parcel/plugin");
 
 const { generateModule } = require("svg2elm");
 const { glob } = require("glob");
 const fs = require("fs").promises;
 const path = require("path");
-
-const { md } = ThrowableDiagnostic;
-
-const settle = (promise) =>
-  Promise.allSettled([promise]).then(([{ value, reason }]) => [reason, value]);
 
 /**
  * Find the files that match a glob pattern, in a stable order.
@@ -84,10 +83,11 @@ module.exports = new Transformer({
     return contents.elmSvgModules;
   },
   async transform({ asset, config, logger }) {
+    // Resolves to whether the module was generated.
     const generate = async ({
       inputSvgs,
-      outputModuleName = "Icons",
-      outputModuleDir = "src",
+      outputModuleName,
+      outputModuleDir,
     }) => {
       const elmModulePath = outputModuleName
         .replaceAll(".", path.sep)
@@ -99,48 +99,29 @@ module.exports = new Transformer({
         message: `Writing module to: ${resolvedModulePath} for ${inputSvgs}`,
       });
 
-      // glob for svgs
-      const [globErr, filePaths] = await settle(globSorted(inputSvgs));
-      if (globErr) {
-        throw new ThrowableDiagnostic({
-          diagnostic: {
-            message: `Failed to resolve file path for ${outputModuleName}`,
-            stack: globErr.stack,
-          },
-        });
-      }
+      // Watch before reading or generating, so that a failure can be fixed
+      // without restarting `parcel watch`.
+      asset.invalidateOnFileCreate({ glob: inputSvgs });
 
-      // Keep an existing module as it is when nothing matched, and watch for
-      // SVGs that appear later.
+      // glob for svgs
+      const filePaths = await globSorted(inputSvgs);
+
+      // Keep an existing module as it is when nothing matched.
       if (filePaths.length === 0) {
         logger.warn({
           message: `No SVGs match ${inputSvgs}; not writing ${outputModuleName} to ${resolvedModulePath}, so an existing module stays as it is`,
         });
-        asset.invalidateOnFileCreate({ glob: inputSvgs });
-        return;
+        return false;
       }
+
+      filePaths.forEach((filePath) => {
+        asset.invalidateOnFileChange(filePath);
+      });
 
       logger.verbose({ message: `Found SVGs ${filePaths.join(", ")}` });
 
       // generate module code
-      const [genErr, moduleCode] = await settle(
-        generateModule(outputModuleName, filePaths),
-      );
-
-      if (genErr) {
-        throw new ThrowableDiagnostic({
-          diagnostic: {
-            message: `Failed to generate ${outputModuleName}`,
-            stack: genErr.stack,
-          },
-        });
-      }
-
-      // set up invalidations
-      asset.invalidateOnFileCreate({ glob: inputSvgs });
-      filePaths.forEach((filePath) => {
-        asset.invalidateOnFileChange(filePath);
-      });
+      const moduleCode = await generateModule(outputModuleName, filePaths);
 
       // Strip commas following comments from the generated module code
       const cleanedModuleCode = stripCommentFollowingCommas(moduleCode);
@@ -156,11 +137,38 @@ module.exports = new Transformer({
       if (content === "" || content !== finalCode) {
         await fs.writeFile(resolvedModulePath, finalCode);
       }
+
+      return true;
     };
 
-    await Promise.allSettled(config.map(generate));
+    const modules = config.map((module) => ({
+      outputModuleName: "Icons",
+      outputModuleDir: "src",
+      ...module,
+    }));
 
-    logger.info({ message: md`Generated ${config.length} module(s)` });
+    // Let every module finish, so that each failure gets reported.
+    const results = await Promise.allSettled(modules.map(generate));
+
+    const failures = results.flatMap(({ status, reason }, index) => {
+      if (status === "fulfilled") {
+        return [];
+      }
+      const { inputSvgs, outputModuleName } = modules[index];
+      // svg2elm rejects with a string, not an Error, when it cannot parse an SVG.
+      return [
+        {
+          message: md`Failed to generate ${outputModuleName} from ${inputSvgs}: ${reason?.message ?? reason}`,
+          stack: reason?.stack,
+        },
+      ];
+    });
+    if (failures.length > 0) {
+      throw new ThrowableDiagnostic({ diagnostic: failures });
+    }
+
+    const generated = results.filter(({ value }) => value).length;
+    logger.info({ message: md`Generated ${generated} module(s)` });
 
     // Return the asset
     return [asset];
