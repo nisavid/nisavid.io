@@ -206,10 +206,14 @@ class Records {
    * @param {string} sha - The commit.
    * @param {string} context - The status's context.
    * @param {import("./delivery-rules.mjs").Line} line - Its color and text.
+   * @param {string} url - The address of the run that the status links to.
+   * @returns {Promise<object>} The new status.
    */
-  async write(sha, context, line) {
-    const status = { ...line, context, target_url: this.#runUrl };
-    this.#merge(sha, [await this.#github.createStatus(sha, status)]);
+  async write(sha, context, line, url = this.#runUrl) {
+    const status = { ...line, context, target_url: url };
+    const written = await this.#github.createStatus(sha, status);
+    this.#merge(sha, [written]);
+    return written;
   }
 
   /**
@@ -227,18 +231,34 @@ class Records {
 
   /**
    * Write a record line, unless the commit keeps the one it has. Record jobs can overlap, so the
-   * commit is looked at just before and just after.
+   * commit is looked at just before and just after. If the newest line that landed in between is
+   * one that the commit keeps, it is written again: a Delivered line by `look`, any other
+   * here, linked to the run that it came from.
    * @param {string} sha - The commit.
    * @param {import("./delivery-rules.mjs").Line} line - The line.
    * @param {string} outcome - The outcome of the run or, for a line that settles, "finished".
-   * @returns {Promise<boolean>} Whether the line was written.
+   * @returns {Promise<boolean>} False if the commit kept another line instead.
    */
   async writeLine(sha, line, outcome) {
     await this.look(sha);
     if (keepsLine(this.of(sha)?.line, outcome)) return false;
-    await this.write(sha, CHANGE, line);
+    const own = await this.write(sha, CHANGE, line);
     await this.look(sha);
-    return true;
+    const { delivered, line: present } = this.of(sha);
+    if (delivered) return present === line.description;
+    // A write that is retried can leave the run's own line there twice.
+    const isOwn = ({ target_url: url, description }) =>
+      url === this.#runUrl && description === line.description;
+    const landed = this.#statuses
+      .get(sha)
+      .find((status) => status.context === CHANGE && !isOwn(status));
+    if (!keepsLine(landed?.description, outcome) || landed.id > own.id) {
+      return true;
+    }
+    const { state, description, target_url: url } = landed;
+    await this.write(sha, CHANGE, statusLine(state, description), url);
+    await this.look(sha);
+    return false;
   }
 
   /**
@@ -378,7 +398,7 @@ export async function recordRun(deps) {
 
   const records = new Records({ github, runUrl });
   if (!(await records.writeLine(sha, line, judged.outcome))) {
-    say(`The commit keeps its earlier line: ${records.of(sha).line}`);
+    say(`The commit keeps another line: ${records.of(sha).line}`);
   }
   git.fetchMain(); // Main may have moved on since the job began.
   await records.load(git.main());

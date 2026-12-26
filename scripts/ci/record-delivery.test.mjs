@@ -80,13 +80,14 @@ class World {
     );
   }
 
-  write(name, context, state, description, login) {
+  write(name, context, state, description, login, target_url = RUN_URL) {
     const id = [...this.statuses.values()].flat().length + 1;
     const status = {
       id,
       context,
       state,
       description,
+      target_url,
       created_at: new Date(this.clock ?? this.time).toISOString(),
       creator: { login },
     };
@@ -164,7 +165,17 @@ class World {
         ) => {
           assert.ok(description.length <= 140, description);
           assert.equal(state, colorOf(context, description), description);
-          assert.equal(target_url, RUN_URL);
+          // Only a line that is written again can link to another run.
+          assert.ok(
+            target_url === RUN_URL ||
+              this.statuses
+                .get(lookUp(id))
+                .some(
+                  (status) =>
+                    status.description === description &&
+                    status.target_url === target_url,
+                ),
+          );
           this.beforeWrite(lookUp(id), description);
           this.calls.push(`write ${lookUp(id)} ${context}`);
           return this.write(
@@ -173,6 +184,7 @@ class World {
             state,
             description,
             RUN_ACCOUNT,
+            target_url,
           );
         },
         landedAt: async (id) => this.landed?.[lookUp(id)],
@@ -491,6 +503,11 @@ test("writes the Delivered line again after another job's line lands on it", asy
     ["Delivered", "Uncertain", "Delivered"],
   );
   assert.equal(lines[0], "Delivered: the site serves B");
+  assert.ok(
+    world.summary.includes(
+      "The commit keeps another line: Delivered: the site serves B",
+    ),
+  );
 });
 
 test("repairs a buried Delivered line that a failed job left", async () => {
@@ -832,6 +849,180 @@ test("keeps an Uncertain line that lands while the run looks at its log", async 
   await world.run("A");
   assert.match(world.records.lines.A, /^Uncertain:/u);
   assert.equal(linesOf(world, "A").length, 1);
+});
+
+// Let lines of other jobs or the delivery agent land on A, and a site status after them.
+const land = (world, ...descriptions) => {
+  const url = `${RUN_URL}/other`;
+  for (const description of descriptions) {
+    const state = colorOf("delivery/change", description);
+    world.write("A", "delivery/change", state, description, "other", url);
+  }
+  const site = `the site serves ${X}`;
+  world.write("A", "delivery/site", "success", site, "other", url);
+};
+// Let them land just before A's job writes its own line.
+const landBefore = (world, ...descriptions) => {
+  world.beforeWrite = () => {
+    world.beforeWrite = () => undefined;
+    land(world, ...descriptions);
+  };
+};
+// Do something just after A's job has written its own line.
+const afterOwnLine = (world, act) => {
+  const { write } = world;
+  world.write = (...status) => {
+    const written = write.apply(world, status);
+    if (status[4] === RUN_ACCOUNT) {
+      world.write = write;
+      act(status);
+    }
+    return written;
+  };
+};
+const keeps = (world) =>
+  world.summary.filter((text) => text.startsWith("The commit keeps"));
+
+const switchedOff = {
+  validate: validated,
+  deploy: ended(DEPLOY_JOB, "skipped"),
+};
+const FINISHED =
+  "Uncertain: not claimed as delivered; its deploy finished, but the run's own check got the home page";
+const NOT_SERVED = `Not delivered: the site serves ${X}`;
+
+for (const [outcome, jobs, landed] of [
+  ["failed", failedBefore, FINISHED],
+  ["stopped", stoppedDeploy, FINISHED],
+  ["switched off", switchedOff, "Not delivered: failed at x"],
+  [
+    "second switched off",
+    switchedOff,
+    "Not delivered: its deploy was skipped while deploys were switched off",
+  ],
+]) {
+  test(`writes a line again that a ${outcome} run's line lands on`, async () => {
+    const world = mainOf("A", "B");
+    world.jobs = jobs;
+    landBefore(world, landed);
+    await world.run("A");
+    const [newest, own, hidden] = world.statuses
+      .get("A")
+      .filter(({ context }) => context === "delivery/change");
+    assert.equal(newest.description, landed);
+    assert.equal(newest.target_url, `${RUN_URL}/other`);
+    assert.equal(own.target_url, RUN_URL);
+    assert.equal(hidden.description, landed);
+    assert.deepEqual(keeps(world), [
+      `The commit keeps another line: ${landed}`,
+    ]);
+
+    // The words that let a later read settle the commit are still there.
+    if (landed !== FINISHED) return;
+    world.jobs = finishedDeploy;
+    world.serves = "A";
+    await world.run("B");
+    assert.equal(world.records.lines.A, "Delivered: the site serves A");
+  });
+}
+
+test("lets its line stand on one that it may replace", async () => {
+  // A read settled the uncertain commit as not delivered before the run's line landed.
+  const settled = mainOf("A");
+  settled.jobs = failedBefore;
+  landBefore(settled, FINISHED, NOT_SERVED);
+  await settled.run("A");
+  assert.match(linesOf(settled, "A")[0], /^Not delivered: failed at/u);
+  assert.equal(linesOf(settled, "A").length, 3);
+
+  // A finished deploy replaces an uncertain line.
+  const finished = mainOf("A");
+  finished.serves = "error";
+  landBefore(finished, FINISHED);
+  await finished.run("A");
+  assert.match(linesOf(finished, "A")[0], /no usable reply/u);
+  assert.equal(linesOf(finished, "A").length, 2);
+
+  // Two Delivered lines agree, so neither is written again.
+  const delivered = mainOf("A", "B");
+  delivered.serves = "A";
+  landBefore(delivered, `Delivered: the site serves ${B}`);
+  await delivered.run("A");
+  assert.deepEqual(linesOf(delivered, "A"), [
+    "Delivered: the site serves A",
+    "Delivered: the site serves B",
+  ]);
+  assert.deepEqual(keeps(delivered), []);
+});
+
+test("leaves a newer line on top of its own", async () => {
+  const world = mainOf("A");
+  world.jobs = switchedOff;
+  afterOwnLine(world, () => land(world, NOT_SERVED));
+  await world.run("A");
+  assert.equal(linesOf(world, "A")[0], NOT_SERVED);
+  assert.equal(linesOf(world, "A").length, 2);
+});
+
+test("leaves its line where another job has written it again", async () => {
+  // The other job's line landed on this one, and that job has put this one back.
+  const world = mainOf("A");
+  world.jobs = switchedOff;
+  afterOwnLine(world, (status) => {
+    land(world, "Not delivered by this run: a newer commit carries it");
+    world.write(...status);
+  });
+  await world.run("A");
+  assert.match(linesOf(world, "A")[0], /deploys were switched off$/u);
+  assert.equal(linesOf(world, "A").length, 3);
+  assert.deepEqual(keeps(world), []);
+});
+
+test("does not take a second copy of its own line for another job's", async () => {
+  // GitHub stored the first write, but its reply was lost, so the job sent it again.
+  const storeTwice = (world) =>
+    afterOwnLine(world, (status) => world.write(...status));
+  const alone = mainOf("A");
+  alone.jobs = stoppedDeploy;
+  storeTwice(alone);
+  await alone.run("A");
+  assert.equal(linesOf(alone, "A").length, 2);
+  assert.deepEqual(keeps(alone), []);
+
+  const overlapped = mainOf("A");
+  overlapped.jobs = failedBefore;
+  landBefore(overlapped, FINISHED);
+  storeTwice(overlapped);
+  await overlapped.run("A");
+  assert.equal(linesOf(overlapped, "A")[0], FINISHED);
+  assert.equal(linesOf(overlapped, "A").length, 4);
+  assert.equal(keeps(overlapped).length, 1);
+});
+
+test("keeps a Delivered line that lands before a line is written again", async () => {
+  // A failed, and B delivered it, so the job looks at A no more once its own line stands.
+  const world = mainOf("A", "B");
+  world.jobs = failedBefore;
+  await world.run("A");
+  world.jobs = finishedDeploy;
+  world.serves = "B";
+  await world.run("B");
+  assert.match(world.records.lags.A, /; carried$/u);
+
+  const text = `Delivered: the site serves ${A}`;
+  world.jobs = failedBefore;
+  world.beforeWrite = () => {
+    land(world, FINISHED);
+    world.beforeWrite = () => {
+      world.beforeWrite = () => undefined;
+      land(world, text);
+    };
+  };
+  await world.run("A");
+  assert.equal(linesOf(world, "A")[0], "Delivered: the site serves A");
+  assert.deepEqual(keeps(world), [
+    "The commit keeps another line: Delivered: the site serves A",
+  ]);
 });
 
 test("goes by its own writes where a listing does not show them yet", async () => {
