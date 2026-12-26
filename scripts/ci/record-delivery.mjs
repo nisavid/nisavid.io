@@ -134,18 +134,15 @@ class Records {
   }
 
   /**
-   * Whether no run can change a commit's record any more: it has its lag, and its line agrees.
-   * A lag that is not marked "carried" was written under a Delivered line, so another line on top
-   * of it has buried that one.
+   * Whether a commit's record needs no further look: it has its lag, and its line agrees. A lag
+   * that is not marked "carried" was written under a Delivered line, so another line on top of it
+   * has buried that one.
    * @param {string} sha - The commit.
    * @returns {boolean} True if the commit needs no further look.
    */
   isClosed(sha) {
-    const { lag, delivered, uncertain } = this.of(sha);
-    return (
-      lag !== undefined &&
-      (delivered || (!uncertain && lag.includes("carried")))
-    );
+    const { lag, delivered } = this.of(sha);
+    return lag !== undefined && (delivered || lag.includes("carried"));
   }
 
   // The commits that have a record line, oldest first.
@@ -390,11 +387,7 @@ export async function recordRun(deps) {
   }
   for (const note of await writeLags(records, read.saw, deps)) say(note);
 
-  const site = siteLine(
-    read,
-    last,
-    !last || (read.id !== undefined && git.contains(read.id, last)),
-  );
+  const site = siteLine(read, last, git.contains);
   if (site && records.lastDelivery) {
     await records.write(records.lastDelivery, SITE_STATUS, site);
     say(`Site: ${site.description}.`);
@@ -442,20 +435,21 @@ export function gitRepository(cwd) {
 }
 
 /**
- * How long GitHub asks to wait, if a reply says that a rate limit is reached.
- * @param {number} status - The status of the reply.
+ * How long GitHub asks to wait, if a failed reply says that a rate limit is reached. A GraphQL
+ * reply can say so with status 200.
+ * @param {number} status - The status of the failed reply.
  * @param {Headers} headers - The headers of the reply.
  * @param {string} text - The body of the reply.
  * @param {number} time - The time in milliseconds.
  * @returns {number | undefined} The wait in milliseconds, or undefined for any other reply.
  */
 function limitedFor(status, headers, text, time) {
-  if (status !== 403 && status !== 429) return undefined;
+  if (![200, 403, 429].includes(status)) return undefined;
   if (headers.has("retry-after")) return headers.get("retry-after") * 1000;
   if (headers.get("x-ratelimit-remaining") === "0") {
     return Math.max(0, headers.get("x-ratelimit-reset") * 1000 - time) + 1000;
   }
-  return status === 429 || /rate limit/iu.test(text) ? 60 * 1000 : undefined;
+  return status === 429 || /rate.limit/iu.test(text) ? 60 * 1000 : undefined;
 }
 
 /**
@@ -487,7 +481,12 @@ export function githubClient(env, sleep, request = fetch, now = Date.now) {
           signal: AbortSignal.timeout(30 * 1000),
         });
         const text = await response.text();
-        if (response.ok) return text;
+        // GraphQL reports its errors in the body, and can send part of the data beside them.
+        const refused =
+          response.ok &&
+          url === env.GITHUB_GRAPHQL_URL &&
+          JSON.parse(text).errors;
+        if (response.ok && !refused) return text;
         const { status, headers } = response;
         failure = new Error(`${url}: HTTP ${status}: ${text}`);
         failure.status = status;
@@ -584,7 +583,6 @@ export function githubClient(env, sleep, request = fetch, now = Date.now) {
           query,
           variables: { owner, name, head, after },
         });
-        if (reply.errors) throw new Error(JSON.stringify(reply.errors));
         const { nodes, pageInfo } = reply.data.repository.object.history;
         for (const { oid, status } of nodes) {
           const contexts = deliveryStatuses(status?.contexts ?? []).map(

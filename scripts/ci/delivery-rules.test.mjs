@@ -186,8 +186,8 @@ test("keeps every line within the length of a status and readable again", () => 
   for (const { description } of [
     deliveredLine(commit),
     unconfirmedLine(read),
-    siteLine(read, other, true),
-    siteLine(read, other, false),
+    siteLine(read, other, () => true),
+    siteLine(read, other, () => false),
   ]) {
     assert.ok(description.length <= 140);
     assert.equal(servedCommit(description), commit);

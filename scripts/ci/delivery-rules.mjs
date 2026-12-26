@@ -1,7 +1,7 @@
 /**
  * The rules that turn one deployment run into its record line. They are those of
  * https://github.com/nisavid/pipelines/blob/3cf29d8272644d98c00b946bae586092eb3268eb/docs/delivery/nisavid-io/plan.md
- * and nothing here reads or writes anything.
+ * and nothing here reads or writes anything itself.
  */
 
 export const VALIDATE_JOB = "Validate Firebase build";
@@ -83,15 +83,15 @@ export function unconfirmedLine(read) {
  * The site status that a read gives.
  * @param {object} read - The read.
  * @param {string | undefined} last - The last recorded delivery before the read, if any.
- * @param {boolean} current - Whether the commit read contains that delivery, or there is none.
+ * @param {(id: string, sha: string) => boolean} contains - Whether git history has sha in id.
  * @returns {Line | undefined} The status, or undefined if the read gives none.
  */
-export function siteLine(read, last, current) {
+export function siteLine(read, last, contains) {
   if (read.kind === "home page" && last) {
     return statusLine("failure", "no revision file");
   }
   if (read.kind !== "commit") return undefined;
-  return current
+  return !last || contains(read.id, last)
     ? statusLine("success", `the site serves ${read.id}`)
     : statusLine(
         "failure",

@@ -123,7 +123,7 @@ class World {
     const lookUp = (id) => this.names.get(id) ?? id;
     this.summary = [];
     this.clock = this.time;
-    let fetched = 0;
+    let read = false;
     await recordRun({
       sha: idOf(name),
       runUrl: "https://example.com/run",
@@ -172,8 +172,10 @@ class World {
       },
       git: {
         fetchMain: () => {
-          fetched += 1;
-          if (this.breaks && fetched === 2) throw new Error("no git");
+          if (this.breaks && read) {
+            read = false;
+            throw new Error("no git");
+          }
           this.onFetch();
           return this.fetches;
         },
@@ -181,7 +183,10 @@ class World {
         contains: (id, sha) => this.contains(lookUp(id), lookUp(sha)),
         main: () => this.main.map(idOf),
       },
-      get: async (url) => this.reply(url),
+      get: async (url) => {
+        read = true;
+        return this.reply(url);
+      },
       now: () => this.clock,
       sleep: async (ms) => {
         this.clock += ms;
@@ -429,13 +434,25 @@ for (const { name, parents, deliveredX, events } of scenarios) {
   });
 }
 
-// A and then B on main, both landed at minute 0.
-const twoCommits = () => {
-  const world = new World({ A: [], B: ["A"] });
-  world.main = ["A", "B"];
-  world.landed = { A: 0, B: 0 };
+// Commits on main, one after another, that all landed at minute 0. Their deploys finish.
+const mainOf = (...names) => {
+  const world = new World(
+    Object.fromEntries(
+      names.map((name, index) => [name, names.slice(0, index).slice(-1)]),
+    ),
+  );
+  world.main = names;
+  world.landed = Object.fromEntries(names.map((name) => [name, 0]));
   world.jobs = finishedDeploy;
   world.ending = "";
+  return world;
+};
+
+// The same, with the first commit delivered.
+const firstDelivered = async (...names) => {
+  const world = mainOf(...names);
+  world.serves = names[0];
+  await world.run(names[0]);
   return world;
 };
 
@@ -447,7 +464,7 @@ const linesOf = (world, name) =>
 
 test("writes the Delivered line again after another job's line lands on it", async () => {
   // B's job settles A just before A's own job writes its line.
-  const world = twoCommits();
+  const world = mainOf("A", "B");
   world.serves = "error";
   world.beforeWrite = (name) => {
     world.beforeWrite = () => undefined;
@@ -470,7 +487,7 @@ test("writes the Delivered line again after another job's line lands on it", asy
 });
 
 test("repairs a buried Delivered line that a failed job left", async () => {
-  const world = twoCommits();
+  const world = mainOf("A", "B");
   world.serves = "A";
   await world.run("A");
   world.write("A", "delivery/change", "failure", "Not delivered: x", "agent");
@@ -481,7 +498,7 @@ test("repairs a buried Delivered line that a failed job left", async () => {
 });
 
 test("does not list the statuses of settled commits again", async () => {
-  const world = twoCommits();
+  const world = mainOf("A", "B");
   world.serves = "A";
   await world.run("A");
   world.calls = [];
@@ -489,10 +506,23 @@ test("does not list the statuses of settled commits again", async () => {
   await world.run("B");
   assert.ok(world.calls.includes("list B"));
   assert.ok(!world.calls.includes("list A"));
+
+  // The same goes for a failed commit that a later delivery carried.
+  const carried = await firstDelivered("X", "A", "B", "C");
+  carried.jobs = failedBefore;
+  await carried.run("A");
+  carried.jobs = finishedDeploy;
+  carried.serves = "B";
+  await carried.run("B");
+  assert.match(carried.records.lags.A, /; carried$/u);
+  carried.calls = [];
+  carried.jobs = failedBefore;
+  await carried.run("C");
+  assert.ok(!carried.calls.includes("list A"));
 });
 
 test("keeps trying for five minutes, and stops at the first read that confirms", async () => {
-  const world = twoCommits();
+  const world = mainOf("A", "B");
   const reply = world.reply.bind(world);
   const urls = [];
   world.serves = "A";
@@ -512,7 +542,7 @@ test("keeps trying for five minutes, and stops at the first read that confirms",
     ),
   );
 
-  const never = twoCommits();
+  const never = mainOf("A", "B");
   let reads = 0;
   never.reply = (url) => {
     if (url.includes("revision.txt")) reads += 1;
@@ -525,7 +555,7 @@ test("keeps trying for five minutes, and stops at the first read that confirms",
 });
 
 test("settles nothing by a commit that a failed fetch left unknown", async () => {
-  const world = twoCommits();
+  const world = mainOf("A", "B");
   world.serves = "A";
   await world.run("A");
   world.serves = "unknown";
@@ -541,22 +571,6 @@ test("settles nothing by a commit that a failed fetch left unknown", async () =>
   assert.equal(world.records.lines.B, "Delivered: the site serves B");
 });
 
-// A line of commits on main, all landed at minute 0, of which the first is delivered.
-const line = async (...names) => {
-  const world = new World(
-    Object.fromEntries(
-      names.map((name, index) => [name, names.slice(0, index).slice(-1)]),
-    ),
-  );
-  world.main = names;
-  world.landed = Object.fromEntries(names.map((name) => [name, 0]));
-  world.jobs = finishedDeploy;
-  world.ending = "";
-  world.serves = names[0];
-  await world.run(names[0]);
-  return world;
-};
-
 const stoppedDeploy = {
   validate: validated,
   deploy: ended(DEPLOY_JOB, "failure", [[DEPLOY_STEP, "failure"]]),
@@ -569,7 +583,12 @@ const readBy = (world, on, served, minute) => {
 };
 
 test("ends every lag at the first recorded read, whoever made it", async () => {
-  const world = await line("X", "A", "B", "C");
+  const world = await firstDelivered("W", "X", "A", "B", "C");
+  world.time = MINUTE;
+  world.serves = "X";
+  await world.run("X");
+  Object.assign(world.landed, { A: 5 * MINUTE, B: 5 * MINUTE, C: 5 * MINUTE });
+  world.time = 5 * MINUTE;
   world.jobs = stoppedDeploy;
   await world.run("A");
   await world.run("B");
@@ -579,15 +598,19 @@ test("ends every lag at the first recorded read, whoever made it", async () => {
   world.time = 20 * MINUTE;
   world.jobs = finishedDeploy;
   world.serves = "C";
+  world.calls = [];
   await world.run("C");
   assert.equal(world.records.lines.B, "Delivered: the site serves C");
-  assert.equal(world.records.lags.A, "7 min 0 s, ended by a later read");
-  assert.equal(world.records.lags.B, "7 min 0 s, ended by a later read");
-  assert.equal(world.records.lags.C, "20 min 0 s, ended by a run's own check");
+  assert.equal(world.records.lags.A, "2 min 0 s, ended by a later read");
+  assert.equal(world.records.lags.B, "2 min 0 s, ended by a later read");
+  assert.equal(world.records.lags.C, "15 min 0 s, ended by a run's own check");
+  // The search begins at the last delivery from before those commits.
+  assert.ok(world.calls.includes("list X"));
+  assert.ok(!world.calls.includes("list W"));
 });
 
 test("finds a read from before the last delivery", async () => {
-  const world = await line("X", "A", "B");
+  const world = await firstDelivered("X", "A", "B");
   world.jobs = stoppedDeploy;
   await world.run("B");
   readBy(world, "X", "B", 7);
@@ -603,7 +626,7 @@ test("finds a read from before the last delivery", async () => {
 test("lists the statuses of a backlog in proportion to its length", async () => {
   const listings = async (length) => {
     const names = Array.from({ length }, (_, index) => `c${index}`);
-    const world = await line(...names);
+    const world = await firstDelivered(...names);
     const last = names.at(-1);
     world.jobs = failedBefore;
     for (const name of names.slice(1, -1)) await world.run(name);
@@ -620,7 +643,7 @@ test("lists the statuses of a backlog in proportion to its length", async () => 
 });
 
 test("writes one lag where another job has just written it", async () => {
-  const world = twoCommits();
+  const world = mainOf("A", "B");
   world.serves = "A";
   world.landed = {
     get A() {
@@ -648,10 +671,14 @@ for (const [outcome, jobs, minutes] of [
   ["stopped", stoppedDeploy, 0],
 ]) {
   test(`settles a ${outcome} deploy by a delivery that another job records meanwhile`, async () => {
-    const world = twoCommits();
+    const world = mainOf("A", "B");
     world.jobs = jobs;
     world.serves = "error";
-    world.beforeTracked = () => {
+    world.main = ["A"];
+    // B lands and is recorded just before this job writes its own line.
+    world.beforeWrite = () => {
+      world.beforeWrite = () => undefined;
+      world.main = ["A", "B"];
       const text = `Delivered: the site serves ${B}`;
       world.write("B", "delivery/change", "success", text, RUN_ACCOUNT);
     };
@@ -662,7 +689,7 @@ for (const [outcome, jobs, minutes] of [
 }
 
 test("sees a commit that landed during a check without a reply", async () => {
-  const world = twoCommits();
+  const world = mainOf("A", "B");
   world.main = ["A"];
   world.serves = "error";
   world.reply = () => {
@@ -682,7 +709,7 @@ test("sees a commit that landed during a check without a reply", async () => {
 
 test("compares a read with the delivery recorded before it", async () => {
   // A job that died left another line on top of the Delivered line of A.
-  const world = await line("X", "A", "B", "C");
+  const world = await firstDelivered("X", "A", "B", "C");
   world.time = MINUTE;
   world.serves = "A";
   await world.run("A");
@@ -712,10 +739,29 @@ test("compares a read with the delivery recorded before it", async () => {
   world.clock = undefined;
   await world.run("B");
   assert.equal(world.records.site, "C the site serves B");
+
+  // A Delivered line that is written again after the read is still an earlier delivery.
+  const again = await firstDelivered("X", "A", "B");
+  again.time = MINUTE;
+  again.serves = "A";
+  await again.run("A");
+  again.time = 10 * MINUTE;
+  again.serves = "X";
+  again.beforeTracked = () => {
+    again.clock += 1000;
+    again.write("A", "delivery/change", "failure", "Not delivered: x", "agent");
+    const text = `Delivered: the site serves ${A}`;
+    again.write("A", "delivery/change", "success", text, RUN_ACCOUNT);
+  };
+  await again.run("B");
+  assert.equal(
+    again.records.site,
+    "A Differs: the site serves X, last recorded delivery was A",
+  );
 });
 
 test("looks at a commit just before and just after each line it writes", async () => {
-  const world = await line("X", "A", "B");
+  const world = await firstDelivered("X", "A", "B");
   world.jobs = finishedDeploy;
   world.serves = "error";
   await world.run("A");
@@ -728,7 +774,7 @@ test("looks at a commit just before and just after each line it writes", async (
     assert.equal(world.calls[index + 1], `list ${name}`);
   }
   // Nothing is written on a commit that another job has just settled.
-  const other = await line("X", "A", "B");
+  const other = await firstDelivered("X", "A", "B");
   other.serves = "error";
   await other.run("A");
   other.serves = "B";
@@ -747,7 +793,7 @@ test("looks at a commit just before and just after each line it writes", async (
 });
 
 test("keeps an Uncertain line that lands while the run looks at its log", async () => {
-  const world = twoCommits();
+  const world = mainOf("A", "B");
   world.jobs = failedBefore;
   world.onFetch = () => {
     world.onFetch = () => undefined;
@@ -759,8 +805,27 @@ test("keeps an Uncertain line that lands while the run looks at its log", async 
   assert.equal(linesOf(world, "A").length, 1);
 });
 
+test("goes by its own writes where a listing does not show them yet", async () => {
+  const world = await firstDelivered("X", "A");
+  world.time = MINUTE;
+  world.serves = "A";
+  const { get } = world.statuses;
+  world.statuses.get = () => undefined;
+  world.write = function write(name, ...status) {
+    this.statuses.get = get;
+    const written = World.prototype.write.call(this, name, ...status);
+    this.statuses.get = () => undefined;
+    return written;
+  };
+  await world.run("A");
+  world.statuses.get = get;
+  assert.equal(world.records.lines.A, "Delivered: the site serves A");
+  assert.equal(world.records.lags.A, "1 min 0 s, ended by a run's own check");
+  assert.equal(world.records.site, "A the site serves A");
+});
+
 test("records no lag where the start is not known", async () => {
-  const world = twoCommits();
+  const world = mainOf("A", "B");
   world.landed = {};
   world.serves = "A";
   await world.run("A");
@@ -909,8 +974,12 @@ test("takes the newest listing of each job, once both have ended", async () => {
 });
 
 test("tries a request again where the failure can pass", async () => {
-  const replies = [502, 500, []];
-  const passing = clientFor(() => replies.shift());
+  const replies = [502, new TypeError("fetch failed"), []];
+  const passing = clientFor(() => {
+    const reply = replies.shift();
+    if (reply instanceof Error) throw reply;
+    return reply;
+  });
   assert.deepEqual(await passing.client.statuses(A), []);
   assert.equal(passing.waits.length, 2);
 
@@ -948,7 +1017,14 @@ test("waits as GitHub asks when a rate limit is reached", async () => {
   const long = clientFor(() => limit(403, { "retry-after": "301" }), now);
   await assert.rejects(long.client.jobLog(5), /HTTP 403/u);
   assert.deepEqual(long.waits, []);
-  const often = clientFor(() => limit(403, { "retry-after": "200" }), now);
+  // All requests share that time.
+  const replies = [
+    limit(403, { "retry-after": "200" }),
+    [],
+    limit(403, { "retry-after": "200" }),
+  ];
+  const often = clientFor(() => replies.shift(), now);
+  assert.deepEqual(await often.client.statuses(A), []);
   await assert.rejects(often.client.statuses(A), /HTTP 403/u);
   assert.deepEqual(often.waits, [200 * 1000]);
 });
@@ -1003,6 +1079,31 @@ test("reads every page, and only the delivery statuses", async () => {
   );
 });
 
+test("takes no part of a GraphQL reply that has errors", async () => {
+  const history = { pageInfo: { hasNextPage: false }, nodes: [] };
+  const data = { repository: { object: { history } } };
+  const reply = (headers, message) =>
+    new Response(JSON.stringify({ data, errors: message && [{ message }] }), {
+      headers,
+    });
+  const spent = {
+    "x-ratelimit-remaining": "0",
+    "x-ratelimit-reset": "1090",
+  };
+  // GitHub reports a rate limit here with status 200. A good reply can be the last one allowed.
+  const replies = [reply(spent, "API rate limit exceeded"), reply(spent)];
+  const limited = clientFor(
+    () => replies.shift(),
+    () => 1000 * 1000,
+  );
+  assert.equal((await limited.client.trackedCommits(A)).size, 0);
+  assert.deepEqual(limited.waits, [91 * 1000]);
+
+  const partial = clientFor(() => reply({}, "Resource limits exceeded"));
+  await assert.rejects(partial.client.trackedCommits(A), /Resource limits/u);
+  assert.deepEqual(partial.waits, []);
+});
+
 test("starts a lag at the merge, or at the push of a commit without one", async () => {
   const pull = (changes) => ({
     merged_at: "2026-12-26T12:06:20Z",
@@ -1011,9 +1112,11 @@ test("starts a lag at the merge, or at the push of a commit without one", async 
     ...changes,
   });
   const landed = (pulls, runs = []) =>
-    clientFor((path) =>
-      path.endsWith("/pulls") ? pulls : { workflow_runs: runs },
-    ).client.landedAt(A);
+    clientFor((path, page, body, query) => {
+      if (path.endsWith("/pulls")) return pulls;
+      assert.equal(query.get("event"), "push");
+      return { workflow_runs: runs };
+    }).client.landedAt(A);
   const runs = [
     { created_at: "2026-12-26T14:00:00Z" },
     { created_at: "2026-12-26T13:00:00Z" },
