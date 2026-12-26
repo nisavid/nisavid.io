@@ -30,16 +30,10 @@ const DESCRIPTION_LIMIT = 140; // GitHub refuses a longer status description.
  * Build a record line.
  * @param {Line["state"]} state - The color of the commit status.
  * @param {string} description - The line's text.
- * @returns {Line} The line, cut to the length that a status can hold.
+ * @returns {Line} The line.
  */
 export function statusLine(state, description) {
-  return {
-    state,
-    description:
-      description.length > DESCRIPTION_LIMIT
-        ? `${description.slice(0, DESCRIPTION_LIMIT - 1)}…`
-        : description,
-  };
+  return { state, description };
 }
 
 /**
@@ -52,15 +46,57 @@ export function deliveredLine(served) {
 }
 
 /**
+ * Say what the run's own check did.
+ * @param {object} read - The last read of the check.
+ * @returns {string} The words that follow "the run's own check".
+ */
+function describeCheck(read) {
+  switch (read.kind) {
+    case "commit":
+      return `read commit ${read.id}`;
+    case "no reply":
+      return `got no usable reply (${read.reason})`;
+    case "home page":
+      return "got the home page";
+    case "unverified":
+      return "could not look up in git the commit it read";
+    case "none":
+      return "could not run";
+    default:
+      return "got content that is not one commit id";
+  }
+}
+
+/**
  * The line of a deploy that finished and that the run's own check did not confirm.
- * @param {string} result - What the check did, such as "read commit (id)".
+ * @param {object} read - The last read of the check, or one of kind "none" if it did not run.
  * @returns {Line} The Uncertain line.
  */
-export function unconfirmedLine(result) {
+export function unconfirmedLine(read) {
   return statusLine(
     "pending",
-    `${UNCERTAIN}; ${DEPLOY_FINISHED}, but the run's own check ${result}`,
+    `${UNCERTAIN}; ${DEPLOY_FINISHED}, but the run's own check ${describeCheck(read)}`,
   );
+}
+
+/**
+ * The site status that a read gives.
+ * @param {object} read - The read.
+ * @param {string | undefined} last - The last recorded delivery before the read, if any.
+ * @param {boolean} current - Whether the commit read contains that delivery, or there is none.
+ * @returns {Line | undefined} The status, or undefined if the read gives none.
+ */
+export function siteLine(read, last, current) {
+  if (read.kind === "home page" && last) {
+    return statusLine("failure", "no revision file");
+  }
+  if (read.kind !== "commit") return undefined;
+  return current
+    ? statusLine("success", `the site serves ${read.id}`)
+    : statusLine(
+        "failure",
+        `Differs: the site serves ${read.id}, last recorded delivery was ${last}`,
+      );
 }
 
 /**

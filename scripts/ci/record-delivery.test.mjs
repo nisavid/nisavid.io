@@ -46,8 +46,8 @@ class World {
   clock = undefined;
   main = [];
   statuses = new Map();
-  // The commits whose statuses were all listed, in order.
-  listed = [];
+  // The listings and writes of statuses, in order.
+  calls = [];
   jobs = {};
   log = null;
   serves = "home page";
@@ -58,6 +58,10 @@ class World {
   summary = [];
   // Runs just before a status is written, as another job could.
   beforeWrite = () => undefined;
+  // Runs just before the statuses of all commits are listed.
+  beforeTracked = () => undefined;
+  onFetch = () => undefined;
+  afterList = () => undefined;
 
   constructor(parents) {
     this.parents = parents;
@@ -119,7 +123,7 @@ class World {
     const lookUp = (id) => this.names.get(id) ?? id;
     this.summary = [];
     this.clock = this.time;
-    let asked = false;
+    let fetched = 0;
     await recordRun({
       sha: idOf(name),
       runUrl: "https://example.com/run",
@@ -127,11 +131,14 @@ class World {
         jobs: async () => this.jobs,
         jobLog: async () => this.log,
         statuses: async (id) => {
-          this.listed.push(lookUp(id));
-          return this.statuses.get(lookUp(id)) ?? [];
+          this.calls.push(`list ${lookUp(id)}`);
+          const statuses = this.statuses.get(lookUp(id)) ?? [];
+          this.afterList(lookUp(id));
+          return statuses;
         },
-        trackedCommits: async () =>
-          new Map(
+        trackedCommits: async () => {
+          this.beforeTracked();
+          return new Map(
             [...this.statuses].map(([commit, statuses]) => [
               idOf(commit),
               ["delivery/change", "delivery/lag", "delivery/site"].flatMap(
@@ -139,17 +146,20 @@ class World {
                   statuses
                     .filter(({ context }) => context === wanted)
                     .slice(0, 1)
-                    .map(({ context, description }) => ({
+                    .map(({ context, description, created_at }) => ({
                       context,
                       description,
+                      created_at,
                     })),
               ),
             ]),
-          ),
+          );
+        },
         createStatus: async (id, { context, state, description }) => {
           assert.ok(description.length <= 140, description);
           assert.equal(state, colorOf(context, description), description);
           this.beforeWrite(lookUp(id), description);
+          this.calls.push(`write ${lookUp(id)} ${context}`);
           return this.write(
             lookUp(id),
             context,
@@ -162,8 +172,9 @@ class World {
       },
       git: {
         fetchMain: () => {
-          if (this.breaks && asked) throw new Error("no git");
-          asked = true;
+          fetched += 1;
+          if (this.breaks && fetched === 2) throw new Error("no git");
+          this.onFetch();
           return this.fetches;
         },
         knows: (id) => this.names.has(id),
@@ -473,10 +484,11 @@ test("does not list the statuses of settled commits again", async () => {
   const world = twoCommits();
   world.serves = "A";
   await world.run("A");
-  world.listed = [];
+  world.calls = [];
   world.jobs = failedBefore;
   await world.run("B");
-  assert.deepEqual([...new Set(world.listed)], ["B"]);
+  assert.ok(world.calls.includes("list B"));
+  assert.ok(!world.calls.includes("list A"));
 });
 
 test("keeps trying for five minutes, and stops at the first read that confirms", async () => {
@@ -529,31 +541,222 @@ test("settles nothing by a commit that a failed fetch left unknown", async () =>
   assert.equal(world.records.lines.B, "Delivered: the site serves B");
 });
 
-test("ends a lag at the first recorded read, whoever made it", async () => {
-  const world = twoCommits();
-  world.parents.C = ["B"];
-  world.names.set(idOf("C"), "C");
-  world.main.push("C");
-  world.landed.C = 0;
-  world.serves = "A";
+// A line of commits on main, all landed at minute 0, of which the first is delivered.
+const line = async (...names) => {
+  const world = new World(
+    Object.fromEntries(
+      names.map((name, index) => [name, names.slice(0, index).slice(-1)]),
+    ),
+  );
+  world.main = names;
+  world.landed = Object.fromEntries(names.map((name) => [name, 0]));
+  world.jobs = finishedDeploy;
+  world.ending = "";
+  world.serves = names[0];
+  await world.run(names[0]);
+  return world;
+};
+
+const stoppedDeploy = {
+  validate: validated,
+  deploy: ended(DEPLOY_JOB, "failure", [[DEPLOY_STEP, "failure"]]),
+};
+
+const readBy = (world, on, served, minute) => {
+  world.time = minute * MINUTE;
+  const text = `the site serves ${idOf(served)}`;
+  world.write(on, "delivery/site", "success", text, "agent");
+};
+
+test("ends every lag at the first recorded read, whoever made it", async () => {
+  const world = await line("X", "A", "B", "C");
+  world.jobs = stoppedDeploy;
   await world.run("A");
-  world.jobs = {
-    validate: validated,
-    deploy: ended(DEPLOY_JOB, "failure", [[DEPLOY_STEP, "failure"]]),
-  };
   await world.run("B");
   assert.equal(world.records.lags.B, undefined);
-  // A later read of B is recorded on A, the last recorded delivery.
-  world.time = 7 * MINUTE;
-  const site = `the site serves ${B}`;
-  world.write("A", "delivery/site", "success", site, "agent");
+  // A later read of B is recorded on X, the last recorded delivery.
+  readBy(world, "X", "B", 7);
   world.time = 20 * MINUTE;
   world.jobs = finishedDeploy;
   world.serves = "C";
   await world.run("C");
   assert.equal(world.records.lines.B, "Delivered: the site serves C");
+  assert.equal(world.records.lags.A, "7 min 0 s, ended by a later read");
   assert.equal(world.records.lags.B, "7 min 0 s, ended by a later read");
   assert.equal(world.records.lags.C, "20 min 0 s, ended by a run's own check");
+});
+
+test("finds a read from before the last delivery", async () => {
+  const world = await line("X", "A", "B");
+  world.jobs = stoppedDeploy;
+  await world.run("B");
+  readBy(world, "X", "B", 7);
+  world.time = 9 * MINUTE;
+  world.jobs = finishedDeploy;
+  world.serves = "B";
+  await world.run("A");
+  world.time = 20 * MINUTE;
+  await world.run("B");
+  assert.equal(world.records.lags.B, "7 min 0 s, ended by a later read");
+});
+
+test("lists the statuses of a backlog in proportion to its length", async () => {
+  const listings = async (length) => {
+    const names = Array.from({ length }, (_, index) => `c${index}`);
+    const world = await line(...names);
+    const last = names.at(-1);
+    world.jobs = failedBefore;
+    for (const name of names.slice(1, -1)) await world.run(name);
+    world.calls = [];
+    world.jobs = finishedDeploy;
+    world.serves = last;
+    world.time = MINUTE;
+    await world.run(last);
+    assert.equal(Object.keys(world.records.lags).length, length);
+    return world.calls.filter((call) => call.startsWith("list ")).length;
+  };
+  const ten = await listings(10);
+  assert.ok((await listings(40)) <= 4 * ten + 4);
+});
+
+test("writes one lag where another job has just written it", async () => {
+  const world = twoCommits();
+  world.serves = "A";
+  world.landed = {
+    get A() {
+      // The next listing of A finds the reads. The lag lands after it.
+      world.afterList = () => {
+        world.afterList = () => undefined;
+        const text = "3 min 0 s, ended by a later read";
+        world.write("A", "delivery/lag", "success", text, "agent");
+      };
+      return 0;
+    },
+  };
+  await world.run("A");
+  const lags = world.statuses
+    .get("A")
+    .filter(({ context }) => context === "delivery/lag");
+  assert.deepEqual(
+    lags.map(({ description }) => description),
+    ["3 min 0 s, ended by a later read"],
+  );
+});
+
+for (const [outcome, jobs, minutes] of [
+  ["finished", finishedDeploy, 5], // The check takes five minutes.
+  ["stopped", stoppedDeploy, 0],
+]) {
+  test(`settles a ${outcome} deploy by a delivery that another job records meanwhile`, async () => {
+    const world = twoCommits();
+    world.jobs = jobs;
+    world.serves = "error";
+    world.beforeTracked = () => {
+      const text = `Delivered: the site serves ${B}`;
+      world.write("B", "delivery/change", "success", text, RUN_ACCOUNT);
+    };
+    await world.run("A");
+    assert.equal(world.records.lines.A, "Delivered: the site serves B");
+    assert.match(world.records.lags.A, new RegExp(`^${minutes} min 0 s,`));
+  });
+}
+
+test("sees a commit that landed during a check without a reply", async () => {
+  const world = twoCommits();
+  world.main = ["A"];
+  world.serves = "error";
+  world.reply = () => {
+    if (world.main.length === 1) world.landing = true;
+    throw new TypeError("fetch failed");
+  };
+  world.onFetch = () => {
+    if (!world.landing) return;
+    world.main = ["A", "B"];
+    const text = `Delivered: the site serves ${B}`;
+    world.write("B", "delivery/change", "success", text, RUN_ACCOUNT);
+    world.landing = false;
+  };
+  await world.run("A");
+  assert.equal(world.records.lines.A, "Delivered: the site serves B");
+});
+
+test("compares a read with the delivery recorded before it", async () => {
+  // A job that died left another line on top of the Delivered line of A.
+  const world = await line("X", "A", "B", "C");
+  world.time = MINUTE;
+  world.serves = "A";
+  await world.run("A");
+  world.write("A", "delivery/change", "failure", "Not delivered: x", "agent");
+  world.time = 10 * MINUTE;
+  world.serves = "X";
+  await world.run("B");
+  assert.equal(
+    world.records.site,
+    "A Differs: the site serves X, last recorded delivery was A",
+  );
+  assert.equal(linesOf(world, "A")[0], "Delivered: the site serves A");
+
+  // A delivery that is recorded after the read is not compared.
+  world.time = 30 * MINUTE;
+  world.serves = "B";
+  world.beforeTracked = () => {
+    const text = `Delivered: the site serves ${idOf("C")}`;
+    world.write("C", "delivery/change", "success", text, RUN_ACCOUNT);
+  };
+  const { reply } = world;
+  world.reply = (url) => {
+    const body = reply.call(world, url);
+    world.clock += 1000; // The other job's line comes after this read.
+    return body;
+  };
+  world.clock = undefined;
+  await world.run("B");
+  assert.equal(world.records.site, "C the site serves B");
+});
+
+test("looks at a commit just before and just after each line it writes", async () => {
+  const world = await line("X", "A", "B");
+  world.jobs = finishedDeploy;
+  world.serves = "error";
+  await world.run("A");
+  world.calls = [];
+  world.serves = "B";
+  await world.run("B");
+  for (const name of ["A", "B"]) {
+    const index = world.calls.indexOf(`write ${name} delivery/change`);
+    assert.equal(world.calls[index - 1], `list ${name}`);
+    assert.equal(world.calls[index + 1], `list ${name}`);
+  }
+  // Nothing is written on a commit that another job has just settled.
+  const other = await line("X", "A", "B");
+  other.serves = "error";
+  await other.run("A");
+  other.serves = "B";
+  // The first listing of A is the look at unsettled commits.
+  other.afterList = (name) => {
+    if (name !== "A") return;
+    other.afterList = () => undefined;
+    const text = `Delivered: the site serves ${B}`;
+    other.write("A", "delivery/change", "success", text, RUN_ACCOUNT);
+  };
+  await other.run("B");
+  assert.deepEqual(
+    linesOf(other, "A").map((text) => text.split(":")[0]),
+    ["Delivered", "Uncertain"],
+  );
+});
+
+test("keeps an Uncertain line that lands while the run looks at its log", async () => {
+  const world = twoCommits();
+  world.jobs = failedBefore;
+  world.onFetch = () => {
+    world.onFetch = () => undefined;
+    const text = "Uncertain: not claimed as delivered; its deploy stopped";
+    world.write("A", "delivery/change", "pending", text, RUN_ACCOUNT);
+  };
+  await world.run("A");
+  assert.match(world.records.lines.A, /^Uncertain:/u);
+  assert.equal(linesOf(world, "A").length, 1);
 });
 
 test("records no lag where the start is not known", async () => {
@@ -626,13 +829,23 @@ test("asks git which commit contains which", (t) => {
   assert.equal(repository.contains(third, first), true);
   assert.deepEqual(repository.main(), [first, second, third]);
 
+  // Main lists what landed on it, not the commits that a merge brought with them.
+  git(origin, "switch", "--quiet", "--create", "side", first);
+  const side = commit("side");
+  git(origin, "switch", "--quiet", "main");
+  git(origin, "merge", "--quiet", "--no-ff", "--message", "merge", "side");
+  assert.equal(repository.fetchMain(), true);
+  assert.equal(repository.main().length, 4);
+  assert.ok(!repository.main().includes(side));
+  assert.equal(repository.contains(repository.main().at(-1), side), true);
+
   rmSync(origin, { recursive: true });
   assert.equal(repository.fetchMain(), false);
   assert.equal(repository.contains(third, second), true);
 });
 
 // A GitHub client whose requests get the given replies, by path.
-const clientFor = (reply) => {
+const clientFor = (reply, now) => {
   const requests = [];
   const waits = [];
   const client = githubClient(
@@ -645,6 +858,7 @@ const clientFor = (reply) => {
     },
     async (ms) => waits.push(ms),
     async (url, options) => {
+      assert.equal(options.headers.Authorization, "Bearer token");
       const body = options.body && JSON.parse(options.body);
       const { pathname, searchParams } = new URL(url);
       requests.push(`${options.method} ${pathname}`);
@@ -652,13 +866,16 @@ const clientFor = (reply) => {
         pathname.replace("/repos/owner/name", ""),
         Number(searchParams.get("page")),
         body,
+        searchParams,
       );
+      if (found instanceof Response) return found;
       return typeof found === "number"
         ? new Response("no", { status: found })
         : new Response(
             typeof found === "string" ? found : JSON.stringify(found),
           );
     },
+    now,
   );
   return { client, requests, waits };
 };
@@ -670,8 +887,9 @@ test("takes the newest listing of each job, once both have ended", async () => {
     run_attempt,
     conclusion,
   });
-  const { client } = clientFor((path) => {
+  const { client } = clientFor((path, page, body, query) => {
     assert.equal(path, "/actions/runs/7/jobs");
+    assert.equal(query.get("filter"), "all");
     polls += 1;
     return {
       jobs: [
@@ -691,7 +909,7 @@ test("takes the newest listing of each job, once both have ended", async () => {
 });
 
 test("tries a request again where the failure can pass", async () => {
-  const replies = [502, 429, []];
+  const replies = [502, 500, []];
   const passing = clientFor(() => replies.shift());
   assert.deepEqual(await passing.client.statuses(A), []);
   assert.equal(passing.waits.length, 2);
@@ -706,8 +924,47 @@ test("tries a request again where the failure can pass", async () => {
   assert.equal(await clientFor(() => 410).client.jobLog(5), null);
 });
 
+test("waits as GitHub asks when a rate limit is reached", async () => {
+  const limit = (status, headers, text = "") =>
+    new Response(text, { status, headers });
+  const now = () => 1000 * 1000;
+  for (const [reply, wait] of [
+    [limit(403, { "retry-after": "30" }), 30],
+    [limit(429, { "retry-after": "30" }), 30],
+    [
+      limit(403, { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1090" }),
+      91,
+    ],
+    [limit(403, {}, "You have exceeded a secondary rate limit."), 60],
+    [limit(429, {}), 60],
+  ]) {
+    const replies = [reply, []];
+    const { client, waits } = clientFor(() => replies.shift(), now);
+    assert.deepEqual(await client.statuses(A), []);
+    assert.deepEqual(waits, [wait * 1000]);
+  }
+
+  // A wait that the job has no time for ends it, also where the log is asked for.
+  const long = clientFor(() => limit(403, { "retry-after": "301" }), now);
+  await assert.rejects(long.client.jobLog(5), /HTTP 403/u);
+  assert.deepEqual(long.waits, []);
+  const often = clientFor(() => limit(403, { "retry-after": "200" }), now);
+  await assert.rejects(often.client.statuses(A), /HTTP 403/u);
+  assert.deepEqual(often.waits, [200 * 1000]);
+});
+
 test("reads every page, and only the delivery statuses", async () => {
-  const status = (context, description) => ({ context, description });
+  const at = "2026-12-26T12:00:00Z";
+  const status = (context, description) => ({
+    context,
+    description,
+    created_at: at,
+  });
+  const node = (context, description) => ({
+    context,
+    description,
+    createdAt: at,
+  });
   const first = Array.from({ length: 100 }, () => status("other", null));
   const { client } = clientFor((path, page, body) => {
     if (path !== "/graphql") {
@@ -726,8 +983,8 @@ test("reads every page, and only the delivery statuses", async () => {
                       oid: A,
                       status: {
                         contexts: [
-                          status("other", "x"),
-                          status("delivery/change", "Delivered: x"),
+                          node("other", "x"),
+                          node("delivery/change", "Delivered: x"),
                         ],
                       },
                     },

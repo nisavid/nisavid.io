@@ -12,6 +12,7 @@ import {
   keepsLine,
   parseLine,
   servedCommit,
+  siteLine,
   statusLine,
   stoppedLine,
   unconfirmedLine,
@@ -27,6 +28,7 @@ const RUN_ACCOUNT = "github-actions[bot]";
 const CHECK_LIMIT = 5 * 60 * 1000;
 const CHECK_INTERVAL = 10 * 1000;
 const READ_TIMEOUT = 10 * 1000;
+const LIMIT_WAIT = 5 * 60 * 1000; // What the job's time leaves for GitHub's rate limits.
 
 /**
  * Read the revision file once. Only the content of the reply counts, never its status.
@@ -78,43 +80,34 @@ async function checkSite(sha, deps) {
 }
 
 /**
- * Say what the run's own check did, for the Uncertain line.
- * @param {object} read - The read, from {@link checkSite}.
- * @returns {string} The words that follow "the run's own check".
- */
-function describeCheck(read) {
-  switch (read.kind) {
-    case "commit":
-      return `read commit ${read.id}`;
-    case "no reply":
-      return `got no usable reply (${read.reason})`;
-    case "home page":
-      return "got the home page";
-    case "unverified":
-      return "could not look up in git the commit it read";
-    case "none":
-      return "could not run";
-    default:
-      return "got content that is not one commit id";
-  }
-}
-
-/**
  * The delivery statuses of the commits on main, and the writes that keep to the plan's order.
  */
 class Records {
   #github;
   #runUrl;
-  #contains;
   #statuses = new Map();
+  // The commits as they landed on main, oldest first.
+  main = [];
 
-  constructor(main, tracked, { github, runUrl, contains }) {
-    this.main = main;
+  constructor({ github, runUrl }) {
     this.#github = github;
     this.#runUrl = runUrl;
-    this.#contains = contains;
-    // A tracked commit starts with the newest status of each context, without an id.
-    for (const [sha, statuses] of tracked) this.#statuses.set(sha, statuses);
+  }
+
+  /**
+   * Take in main and the newest status of each context on its commits. This comes after the
+   * run's own line is written: of two jobs that overlap, one then sees the line of the other.
+   * @param {string[]} main - The commits as they landed on main, oldest first.
+   */
+  async load(main) {
+    this.main = main;
+    const tracked = await this.#github.trackedCommits(main.at(-1));
+    for (const [sha, statuses] of tracked) {
+      if (!this.#statuses.has(sha)) this.#statuses.set(sha, statuses);
+    }
+    for (const sha of this.recorded) {
+      if (!this.isClosed(sha)) await this.look(sha);
+    }
   }
 
   /**
@@ -126,15 +119,16 @@ class Records {
     const statuses = this.#statuses.get(sha) ?? [];
     const changes = statuses.filter(({ context }) => context === CHANGE);
     if (changes.length === 0) return undefined;
-    const delivered = changes.find(
+    const deliveries = changes.filter(
       ({ description }) => parseLine(description).delivered,
     );
-    const newest = delivered ?? changes[0];
+    const newest = deliveries[0] ?? changes[0];
     const lag = statuses.find(({ context }) => context === LAG);
     return {
       ...parseLine(newest.description),
       line: newest.description,
-      buried: delivered !== undefined && delivered !== changes[0],
+      buried: deliveries.length > 0 && deliveries[0] !== changes[0],
+      deliveredAt: Date.parse(deliveries.at(-1)?.created_at),
       lag: lag?.description,
     };
   }
@@ -165,14 +159,30 @@ class Records {
   }
 
   /**
-   * Find the first later commit that delivered this one. Git history alone decides.
+   * Find what the last recorded delivery was at some time.
+   * @param {number} time - The time in milliseconds.
+   * @returns {Promise<string | undefined>} The commit, if there was one.
+   */
+  async lastDeliveryBefore(time) {
+    for (const sha of this.main.toReversed()) {
+      if (!this.of(sha)?.delivered) continue;
+      // The newest Delivered line can be a later copy of an earlier one.
+      if (!(this.of(sha).deliveredAt < time)) await this.reload(sha);
+      if (this.of(sha).deliveredAt < time) return sha;
+    }
+    return undefined;
+  }
+
+  /**
+   * Find the first later commit that delivered this one. Each commit of this list is in the
+   * history of those after it, and that alone decides.
    * @param {string} sha - The commit.
    * @returns {string | undefined} The later commit, if there is one.
    */
   carrierOf(sha) {
     return this.main
       .slice(this.main.indexOf(sha) + 1)
-      .find((later) => this.of(later)?.delivered && this.#contains(later, sha));
+      .find((later) => this.of(later)?.delivered);
   }
 
   /**
@@ -205,65 +215,61 @@ class Records {
   }
 
   /**
-   * Write a record line, unless the commit is already recorded as delivered. Record jobs can
-   * overlap, so all of the commit's lines are looked at just before and just after.
+   * Look at all statuses of a commit. If another line stands above its newest Delivered line,
+   * write that one again.
+   * @param {string} sha - The commit.
+   */
+  async look(sha) {
+    await this.reload(sha);
+    const record = this.of(sha);
+    if (record?.buried) {
+      await this.write(sha, CHANGE, statusLine("success", record.line));
+    }
+  }
+
+  /**
+   * Write a record line, unless the commit keeps the one it has. Record jobs can overlap, so the
+   * commit is looked at just before and just after.
    * @param {string} sha - The commit.
    * @param {import("./delivery-rules.mjs").Line} line - The line.
+   * @param {string} outcome - The outcome of the run or, for a line that settles, "finished".
    * @returns {Promise<boolean>} Whether the line was written.
    */
-  async writeLine(sha, line) {
-    await this.reload(sha);
-    const write = !this.of(sha)?.delivered;
-    if (write) {
-      await this.write(sha, CHANGE, line);
-      await this.reload(sha);
-    }
-    await this.unbury(sha);
-    return write;
+  async writeLine(sha, line, outcome) {
+    await this.look(sha);
+    if (keepsLine(this.of(sha)?.line, outcome)) return false;
+    await this.write(sha, CHANGE, line);
+    await this.look(sha);
+    return true;
   }
 
   /**
-   * Write a commit's newest Delivered line again if another line stands above it.
-   * @param {string} sha - The commit.
+   * List the recorded reads that can show a commit as served. The statuses hold them: on the
+   * commits that a read settled, and on the last recorded delivery of its time.
+   * @param {number} since - When the oldest commit in question landed on main.
+   * @returns {Promise<{id: string, at: number, own: boolean}[]>} For each read, the commit served,
+   * the time, and whether a run's own check made it.
    */
-  async unbury(sha) {
-    const { buried, line } = this.of(sha);
-    if (buried) await this.write(sha, CHANGE, statusLine("success", line));
-  }
-
-  /**
-   * Find the first read that showed the site serving a commit. The statuses hold every read that
-   * was recorded: on the commits it settled, and on the last recorded delivery of its time.
-   * @param {string} sha - The commit.
-   * @returns {Promise<{at: number, own: boolean} | undefined>} The time of the read, and whether
-   * a run's own check made it.
-   */
-  async firstServed(sha) {
-    const index = this.main.indexOf(sha);
-    const before = this.main.findLastIndex(
-      (commit, position) =>
-        position < index && this.of(commit)?.delivered && this.isClosed(commit),
+  async reads(since) {
+    const start = this.main.findLastIndex(
+      (sha) => this.of(sha)?.deliveredAt < since,
     );
-    const reads = [];
-    for (const commit of this.main.slice(Math.max(before, 0))) {
-      if (!this.of(commit)) continue;
-      for (const status of await this.reload(commit)) {
-        const served = servedCommit(status.description);
-        if (served && this.#contains(served, sha)) {
-          reads.push({
-            at: Date.parse(status.created_at),
-            own: status.creator?.login === RUN_ACCOUNT,
-          });
-        }
+    const found = [];
+    for (const sha of this.main.slice(Math.max(start, 0))) {
+      if (!this.of(sha)) continue;
+      for (const status of await this.reload(sha)) {
+        const id = servedCommit(status.description);
+        const own = status.creator?.login === RUN_ACCOUNT;
+        if (id) found.push({ id, at: Date.parse(status.created_at), own });
       }
     }
-    return reads.sort((a, b) => a.at - b.at)[0];
+    return found;
   }
 }
 
 /**
- * Settle earlier commits as delivered, and write again any Delivered line that is buried.
- * No commit is settled as not delivered: the site may not serve the new file yet.
+ * Settle earlier commits as delivered. No commit is settled as not delivered: the site may not
+ * serve the new file yet.
  * @param {Records} records - The records.
  * @param {string | undefined} served - The commit that the run's own check read, if any.
  * @param {(id: string, sha: string) => boolean} contains - Whether git history has sha in id.
@@ -272,22 +278,17 @@ class Records {
 async function settle(records, served, contains) {
   const settled = [];
   for (const sha of records.recorded.toReversed()) {
-    if (!records.isClosed(sha)) await records.reload(sha);
-    await records.unbury(sha);
     const { uncertain, finished } = records.of(sha);
     if (!uncertain) continue;
     // A later recorded delivery comes before the read, and gives the commit its own words.
     const carrier = records.carrierOf(sha);
-    const delivery =
-      carrier !== undefined
-        ? records.of(carrier).line
-        : finished && served && contains(served, sha)
-          ? deliveredLine(served).description
-          : undefined;
-    if (
-      delivery &&
-      (await records.writeLine(sha, statusLine("success", delivery)))
-    ) {
+    let line;
+    if (carrier !== undefined) {
+      line = statusLine("success", records.of(carrier).line);
+    } else if (finished && served && contains(served, sha)) {
+      line = deliveredLine(served);
+    }
+    if (line && (await records.writeLine(sha, line, "finished"))) {
       settled.push(sha);
     }
   }
@@ -303,22 +304,29 @@ async function settle(records, served, contains) {
  */
 async function writeLags(records, saw, deps) {
   const { github, git } = deps;
-  const notes = [];
+  const landed = new Map();
   for (const sha of records.recorded) {
     const { delivered, lag } = records.of(sha);
-    if (lag || (!delivered && !records.carrierOf(sha))) continue;
-    let first = await records.firstServed(sha);
-    if (records.of(sha).lag) continue; // another job wrote it meanwhile
-    for (const [id, at] of saw) {
-      if ((!first || at < first.at) && git.contains(id, sha)) {
-        first = { at, own: true };
-      }
+    if (!lag && (delivered || records.carrierOf(sha))) {
+      landed.set(sha, await github.landedAt(sha));
     }
-    const start = await github.landedAt(sha);
+  }
+  const starts = [...landed.values()].filter((start) => start !== undefined);
+  const reads =
+    starts.length > 0 ? await records.reads(Math.min(...starts)) : [];
+  for (const [id, at] of saw) reads.push({ id, at, own: true });
+  reads.sort((a, b) => a.at - b.at);
+
+  const notes = [];
+  for (const [sha, start] of landed) {
+    const first = reads.find(({ id }) => git.contains(id, sha));
     if (!first || start === undefined) {
       notes.push(`The lag of ${sha} is not known, so none is recorded.`);
       continue;
     }
+    await records.reload(sha);
+    const { lag, delivered } = records.of(sha);
+    if (lag) continue; // Another job wrote it meanwhile.
     const seconds = Math.max(0, Math.round((first.at - start) / 1000));
     const text =
       `${Math.floor(seconds / 60)} min ${seconds % 60} s, ended by ` +
@@ -328,26 +336,6 @@ async function writeLags(records, saw, deps) {
     notes.push(`Lag of ${sha}: ${text}.`);
   }
   return notes;
-}
-
-/**
- * The status that the run's own read gives the site.
- * @param {object} read - The read.
- * @param {string | undefined} last - The last recorded delivery before that read.
- * @param {(id: string, sha: string) => boolean} contains - Whether git history has sha in id.
- * @returns {import("./delivery-rules.mjs").Line | undefined} The status, or undefined for none.
- */
-function siteLine(read, last, contains) {
-  if (read.kind === "home page" && last) {
-    return statusLine("failure", "no revision file");
-  }
-  if (read.kind !== "commit") return undefined;
-  return !last || contains(read.id, last)
-    ? statusLine("success", `the site serves ${read.id}`)
-    : statusLine(
-        "failure",
-        `Differs: the site serves ${read.id}, last recorded delivery was ${last}`,
-      );
 }
 
 /**
@@ -364,7 +352,6 @@ function siteLine(read, last, contains) {
  */
 export async function recordRun(deps) {
   const { sha, runUrl, github, git, say } = deps;
-  const contains = git.contains;
   git.fetchMain(); // If this fails, the main that the job checked out stands.
 
   const { validate, deploy } = await github.jobs();
@@ -380,9 +367,7 @@ export async function recordRun(deps) {
     } catch (error) {
       console.error(error);
     }
-    line = read.confirms
-      ? deliveredLine(read.id)
-      : unconfirmedLine(describeCheck(read));
+    line = read.confirms ? deliveredLine(read.id) : unconfirmedLine(read);
   }
   say(`**${line.description}**`);
   if (read.confirms) {
@@ -392,24 +377,24 @@ export async function recordRun(deps) {
     say(`First correct read: ${seconds} s after the deploy step ended.`);
   }
 
-  const main = git.main();
-  const tracked = await github.trackedCommits(main.at(-1));
-  const records = new Records(main, tracked, { github, runUrl, contains });
-  await records.reload(sha);
-  const lastBefore = records.lastDelivery;
-
-  if (
-    keepsLine(records.of(sha)?.line, judged.outcome) ||
-    !(await records.writeLine(sha, line))
-  ) {
+  const records = new Records({ github, runUrl });
+  if (!(await records.writeLine(sha, line, judged.outcome))) {
     say(`The commit keeps its earlier line: ${records.of(sha).line}`);
   }
-  for (const settled of await settle(records, read.id, contains)) {
+  git.fetchMain(); // Main may have moved on since the job began.
+  await records.load(git.main());
+
+  const last = read.at && (await records.lastDeliveryBefore(read.at));
+  for (const settled of await settle(records, read.id, git.contains)) {
     say(`Settled as delivered: ${settled}.`);
   }
   for (const note of await writeLags(records, read.saw, deps)) say(note);
 
-  const site = siteLine(read, lastBefore, contains);
+  const site = siteLine(
+    read,
+    last,
+    !last || (read.id !== undefined && git.contains(read.id, last)),
+  );
   if (site && records.lastDelivery) {
     await records.write(records.lastDelivery, SITE_STATUS, site);
     say(`Site: ${site.description}.`);
@@ -457,18 +442,39 @@ export function gitRepository(cwd) {
 }
 
 /**
+ * How long GitHub asks to wait, if a reply says that a rate limit is reached.
+ * @param {number} status - The status of the reply.
+ * @param {Headers} headers - The headers of the reply.
+ * @param {string} text - The body of the reply.
+ * @param {number} time - The time in milliseconds.
+ * @returns {number | undefined} The wait in milliseconds, or undefined for any other reply.
+ */
+function limitedFor(status, headers, text, time) {
+  if (status !== 403 && status !== 429) return undefined;
+  if (headers.has("retry-after")) return headers.get("retry-after") * 1000;
+  if (headers.get("x-ratelimit-remaining") === "0") {
+    return Math.max(0, headers.get("x-ratelimit-reset") * 1000 - time) + 1000;
+  }
+  return status === 429 || /rate limit/iu.test(text) ? 60 * 1000 : undefined;
+}
+
+/**
  * The parts of the GitHub API that the job uses.
  * @param {object} env - The job's environment.
  * @param {(ms: number) => Promise<void>} sleep - Waits.
  * @param {typeof fetch} request - Sends a request.
+ * @param {() => number} now - The time in milliseconds.
  * @returns {object} The operations that {@link recordRun} needs.
  */
-export function githubClient(env, sleep, request = fetch) {
+export function githubClient(env, sleep, request = fetch, now = Date.now) {
   const repository = `${env.GITHUB_API_URL}/repos/${env.GITHUB_REPOSITORY}`;
+
+  let limitWait = LIMIT_WAIT;
 
   const send = async (url, body, retried = []) => {
     for (let attempt = 1; ; attempt += 1) {
       let failure;
+      let wait = 1000 * 2 ** attempt;
       try {
         const response = await request(url, {
           method: body ? "POST" : "GET",
@@ -482,14 +488,23 @@ export function githubClient(env, sleep, request = fetch) {
         });
         const text = await response.text();
         if (response.ok) return text;
-        failure = new Error(`${url}: HTTP ${response.status}: ${text}`);
+        const { status, headers } = response;
+        failure = new Error(`${url}: HTTP ${status}: ${text}`);
+        failure.status = status;
+        const limited = limitedFor(status, headers, text, now());
+        if (limited !== undefined) {
+          wait = limited;
+          limitWait -= wait;
+        }
         failure.final =
-          response.status < 500 && ![429, ...retried].includes(response.status);
+          limited === undefined
+            ? status < 500 && !retried.includes(status)
+            : limitWait < 0;
       } catch (error) {
         failure = error;
       }
       if (failure.final || attempt === 5) throw failure;
-      await sleep(1000 * 2 ** attempt);
+      await sleep(wait);
     }
   };
   const json = async (...args) => JSON.parse(await send(...args));
@@ -528,13 +543,14 @@ export function githubClient(env, sleep, request = fetch) {
       throw new Error("The run's validation and deploy jobs have not ended.");
     },
 
-    // The job's log, or null if GitHub does not serve it.
+    // The job's log, or null if GitHub does not have it.
     async jobLog(id) {
       try {
         // The log can be missing for a moment after its job has ended.
         return await send(`${repository}/actions/jobs/${id}/logs`, null, [404]);
       } catch (error) {
-        console.error(error);
+        // Any other failure says nothing of the log, so the run gets no line.
+        if (error.status !== 404 && error.status !== 410) throw error;
         return null;
       }
     },
@@ -557,7 +573,7 @@ export function githubClient(env, sleep, request = fetch) {
         repository(owner: $owner, name: $name) { object(oid: $head) { ... on Commit {
           history(first: 100, after: $after) {
             pageInfo { hasNextPage endCursor }
-            nodes { oid status { contexts { context description } } }
+            nodes { oid status { contexts { context description createdAt } } }
           }
         } } }
       }`;
@@ -571,7 +587,9 @@ export function githubClient(env, sleep, request = fetch) {
         if (reply.errors) throw new Error(JSON.stringify(reply.errors));
         const { nodes, pageInfo } = reply.data.repository.object.history;
         for (const { oid, status } of nodes) {
-          const contexts = deliveryStatuses(status?.contexts ?? []);
+          const contexts = deliveryStatuses(status?.contexts ?? []).map(
+            ({ createdAt, ...rest }) => ({ ...rest, created_at: createdAt }),
+          );
           if (contexts.length > 0) tracked.set(oid, contexts);
         }
         if (!pageInfo.hasNextPage) return tracked;

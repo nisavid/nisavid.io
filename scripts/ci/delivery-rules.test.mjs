@@ -13,6 +13,7 @@ import {
   judgeJobs,
   keepsLine,
   servedCommit,
+  siteLine,
   sortParts,
   stoppedLine,
   unconfirmedLine,
@@ -180,12 +181,27 @@ test("keeps every line within the length of a status and readable again", () => 
   assert.equal(long.length, 140);
   assert.match(long, /; production unchanged by this run$/u);
 
+  const other = commit.replaceAll("0", "f");
+  const read = { kind: "commit", id: commit };
   for (const { description } of [
     deliveredLine(commit),
-    unconfirmedLine(`read commit ${commit}`),
+    unconfirmedLine(read),
+    siteLine(read, other, true),
+    siteLine(read, other, false),
   ]) {
     assert.ok(description.length <= 140);
     assert.equal(servedCommit(description), commit);
+  }
+  for (const other of [
+    { kind: "no reply", reason: "timeout" },
+    { kind: "home page" },
+    { kind: "other content" },
+    { kind: "unverified" },
+    { kind: "none" },
+  ]) {
+    const { description } = unconfirmedLine(other);
+    assert.ok(description.length <= 140, description);
+    assert.equal(servedCommit(description), undefined);
   }
   const uncertain = stoppedLine(null).description;
   assert.ok(uncertain.length <= 140);
