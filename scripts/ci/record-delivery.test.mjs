@@ -1,0 +1,776 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+
+import {
+  DEPLOY_COMMAND,
+  DEPLOY_JOB,
+  DEPLOY_STEP,
+  SUPERSEDED_STEP,
+  VALIDATE_JOB,
+} from "./delivery-rules.mjs";
+import {
+  githubClient,
+  gitRepository,
+  readRevision,
+  recordRun,
+} from "./record-delivery.mjs";
+
+const MINUTE = 60 * 1000;
+const RUN_ACCOUNT = "github-actions[bot]";
+const HOME = "<title>home</title>";
+
+const idOf = (name) =>
+  createHash("sha1").update(`commit ${name}`).digest("hex");
+const A = idOf("A");
+const B = idOf("B");
+const X = idOf("X");
+
+// The color that the plan gives a status.
+const colorOf = (context, description) => {
+  if (context === "delivery/lag") return "success";
+  if (description.startsWith("Uncertain:")) return "pending";
+  const good =
+    context === "delivery/change" ? "Delivered: " : "the site serves ";
+  return description.startsWith(good) ? "success" : "failure";
+};
+
+// A stand-in for GitHub, git, and the site, with every write kept in memory.
+class World {
+  time = 0;
+  // The time within a run, which its own check moves on.
+  clock = undefined;
+  main = [];
+  statuses = new Map();
+  // The commits whose statuses were all listed, in order.
+  listed = [];
+  jobs = {};
+  log = null;
+  serves = "home page";
+  ending = "\n";
+  fetches = true;
+  // Whether git breaks down once the run's own check has begun.
+  breaks = false;
+  summary = [];
+  // Runs just before a status is written, as another job could.
+  beforeWrite = () => undefined;
+
+  constructor(parents) {
+    this.parents = parents;
+    this.names = new Map(
+      Object.keys(parents).map((name) => [idOf(name), name]),
+    );
+  }
+
+  contains(later, earlier) {
+    return (
+      later === earlier ||
+      (this.parents[later] ?? []).some((parent) =>
+        this.contains(parent, earlier),
+      )
+    );
+  }
+
+  write(name, context, state, description, login) {
+    const id = [...this.statuses.values()].flat().length + 1;
+    const status = {
+      id,
+      context,
+      state,
+      description,
+      created_at: new Date(this.clock ?? this.time).toISOString(),
+      creator: { login },
+    };
+    const earlier = this.statuses.get(name) ?? [];
+    this.statuses.set(name, [status, ...earlier]);
+    return status;
+  }
+
+  // Put commit names in place of ids.
+  named(text) {
+    return text.replace(/[0-9a-f]{40}/gu, (id) => this.names.get(id) ?? id);
+  }
+
+  // The newest status of each kind.
+  get records() {
+    const lines = {};
+    const lags = {};
+    let site;
+    for (const [name, statuses] of this.statuses) {
+      const newest = (context) =>
+        statuses.find((status) => status.context === context);
+      const line = newest("delivery/change");
+      const lag = newest("delivery/lag");
+      const read = newest("delivery/site");
+      if (line) lines[name] = this.named(line.description);
+      if (lag) lags[name] = lag.description;
+      if (read && (!site || read.id > site.id)) {
+        site = { id: read.id, on: name, text: this.named(read.description) };
+      }
+    }
+    return { lines, lags, site: site && `${site.on} ${site.text}` };
+  }
+
+  async run(name) {
+    const lookUp = (id) => this.names.get(id) ?? id;
+    this.summary = [];
+    this.clock = this.time;
+    let asked = false;
+    await recordRun({
+      sha: idOf(name),
+      runUrl: "https://example.com/run",
+      github: {
+        jobs: async () => this.jobs,
+        jobLog: async () => this.log,
+        statuses: async (id) => {
+          this.listed.push(lookUp(id));
+          return this.statuses.get(lookUp(id)) ?? [];
+        },
+        trackedCommits: async () =>
+          new Map(
+            [...this.statuses].map(([commit, statuses]) => [
+              idOf(commit),
+              ["delivery/change", "delivery/lag", "delivery/site"].flatMap(
+                (wanted) =>
+                  statuses
+                    .filter(({ context }) => context === wanted)
+                    .slice(0, 1)
+                    .map(({ context, description }) => ({
+                      context,
+                      description,
+                    })),
+              ),
+            ]),
+          ),
+        createStatus: async (id, { context, state, description }) => {
+          assert.ok(description.length <= 140, description);
+          assert.equal(state, colorOf(context, description), description);
+          this.beforeWrite(lookUp(id), description);
+          return this.write(
+            lookUp(id),
+            context,
+            state,
+            description,
+            RUN_ACCOUNT,
+          );
+        },
+        landedAt: async (id) => this.landed?.[lookUp(id)],
+      },
+      git: {
+        fetchMain: () => {
+          if (this.breaks && asked) throw new Error("no git");
+          asked = true;
+          return this.fetches;
+        },
+        knows: (id) => this.names.has(id),
+        contains: (id, sha) => this.contains(lookUp(id), lookUp(sha)),
+        main: () => this.main.map(idOf),
+      },
+      get: async (url) => this.reply(url),
+      now: () => this.clock,
+      sleep: async (ms) => {
+        this.clock += ms;
+      },
+      say: (text) => this.summary.push(this.named(text)),
+    });
+    this.clock = undefined;
+  }
+
+  reply(url) {
+    if (this.serves === "error") throw new TypeError("fetch failed");
+    if (this.serves === "timeout") {
+      throw new DOMException("too late", "TimeoutError");
+    }
+    const file = new URL(url).pathname === "/revision.txt";
+    return Buffer.from(
+      file && this.serves !== "home page"
+        ? idOf(this.serves) + this.ending
+        : HOME,
+    );
+  }
+}
+
+const ended = (name, conclusion, steps = []) => ({
+  name,
+  conclusion,
+  steps: steps.map(([step, result]) => ({
+    name: step,
+    conclusion: result,
+    started_at: new Date(0).toISOString(),
+    completed_at: new Date(0).toISOString(),
+  })),
+});
+const validated = ended(VALIDATE_JOB, "success");
+const finishedDeploy = {
+  validate: validated,
+  deploy: ended(DEPLOY_JOB, "success", [
+    [SUPERSEDED_STEP, "success"],
+    [DEPLOY_STEP, "success"],
+  ]),
+};
+const failedBefore = {
+  validate: validated,
+  deploy: ended(DEPLOY_JOB, "failure", [
+    ["Install dependencies", "failure"],
+    [DEPLOY_STEP, "skipped"],
+  ]),
+};
+
+// The scenarios of the reference classifier, from their text form.
+const readScenarios = () => {
+  const [logText, ...scenarioTexts] = readFileSync(
+    new URL("fixtures/delivery-scenarios.txt", import.meta.url),
+    "utf8",
+  ).split(/^scenario /mu);
+  const logs = Object.fromEntries(
+    logText
+      .split(/^log /mu)
+      .slice(1)
+      .map((text) => {
+        const [name, ...lines] = text.trimEnd().split("\n");
+        return [name, lines.map((line) => line.trimStart())];
+      }),
+  );
+  const scenarios = scenarioTexts.map((text) => {
+    const [name, commits, ...lines] = text.trimEnd().split("\n");
+    const parents = Object.fromEntries(
+      [...commits.matchAll(/(\w)<(\w?)/gu)].map(([, child, parent]) => [
+        child,
+        parent ? [parent] : [],
+      ]),
+    );
+    const events = [];
+    for (const line of lines) {
+      if (line.startsWith("  ")) events.at(-1).changes.push(line.trimStart());
+      else events.push({ text: line, changes: [] });
+    }
+    return {
+      name,
+      parents,
+      deliveredX: / delivered X$/u.test(commits),
+      events,
+    };
+  });
+  return { logs, scenarios };
+};
+
+// Set up the jobs, the log, and the site for a run or read of a scenario.
+const stage = (world, what, logs) => {
+  let match = /site (.+?)(?: \+ (.+))?$|check did not run$/u.exec(what);
+  if (match) {
+    world.serves = match[1] ?? "A";
+    world.ending = match[2] ? JSON.parse(match[2]) : "";
+    world.breaks = !match[1];
+  }
+  const run = (conclusion, steps) => {
+    world.jobs = {
+      validate: validated,
+      deploy: ended(DEPLOY_JOB, conclusion, steps),
+    };
+  };
+  if ((match = /^checks (\w+) at (.+)$/u.exec(what))) {
+    world.jobs = {
+      validate: ended(VALIDATE_JOB, match[1], [[match[2], match[1]]]),
+      deploy: ended(DEPLOY_JOB, "skipped"),
+    };
+  } else if (what === "deploy off") {
+    run("skipped");
+  } else if (what === "deploy waiting") {
+    run("cancelled");
+  } else if ((match = /^superseded, job (\w+)$/u.exec(what))) {
+    run(match[1], [
+      [SUPERSEDED_STEP, "success"],
+      [DEPLOY_STEP, "skipped"],
+      ["Remove Functions parameter file", match[1]],
+    ]);
+  } else if ((match = /^job (\w+) at (.+)$/u.exec(what))) {
+    run(match[1], [
+      [match[2], match[1]],
+      [DEPLOY_STEP, "skipped"],
+    ]);
+  } else if (what.startsWith("deploy finished, ")) {
+    world.jobs = finishedDeploy;
+  } else if ((match = /^deploy (\w+), log (.+)$/u.exec(what))) {
+    run(match[1], [
+      [SUPERSEDED_STEP, "success"],
+      [DEPLOY_STEP, match[1]],
+    ]);
+    const lines = logs[match[2]];
+    world.log =
+      lines.length === 0
+        ? null
+        : [
+            "##[group]Run echo before",
+            "Error: not from the deploy step",
+            `##[group]Run ${DEPLOY_COMMAND}--only hosting,functions`,
+            "##[endgroup]",
+            ...lines,
+            "##[group]Run rm -f file",
+            "✔  hosting[demo-site]: release complete",
+          ]
+            .map((line) => `2026-12-26T12:09:01.3170701Z ${line}\n`)
+            .join("");
+  } else if (!/^(?:site|check) /u.test(what)) {
+    throw new Error(`unknown event: ${what}`);
+  }
+};
+
+// Add an event's expected changes to the records expected so far.
+const expectChanges = (expected, changes) => {
+  let own;
+  for (const change of changes) {
+    const [, kind, name, text] = /^(\w+)(?: (only|\w)(?= ))? (.+)$/u.exec(
+      change,
+    );
+    if (kind === "line") expected.lines[name] = text;
+    else if (kind === "lag") expected.lags[name] = text;
+    else if (kind === "site") expected.site = `${name} ${text}`;
+    else own = { text, kept: name === "only" };
+  }
+  return own;
+};
+
+// Bring this job's wording to that of the scenarios.
+const shorten = ({ lines, lags, site }) => {
+  const each = (records, change) =>
+    Object.fromEntries(
+      Object.entries(records).map(([name, text]) => [name, change(text)]),
+    );
+  return {
+    lines: each(lines, (text) =>
+      text.replace(
+        /^Uncertain: not claimed as delivered; its (deploy \w+).*$/u,
+        "Uncertain, $1",
+      ),
+    ),
+    lags: each(lags, (text) =>
+      text
+        .replace(" 0 s, ended", "")
+        .replace("a run's own check", "own")
+        .replace("a later read", "later"),
+    ),
+    site,
+  };
+};
+
+const { logs, scenarios } = readScenarios();
+
+test("has every scenario of the reference", () => {
+  const names = scenarios.map(({ name }) => name).join(" = ");
+  for (let number = 1; number <= 57; number += 1) {
+    assert.match(names, new RegExp(`S${String(number).padStart(2, "0")}\\b`));
+  }
+});
+
+for (const { name, parents, deliveredX, events } of scenarios) {
+  test(`records as the reference does: ${name}`, async () => {
+    const world = new World(parents);
+    const expected = { lines: {}, lags: {}, site: undefined };
+    if (parents.X) world.main.push("X");
+    if (deliveredX) {
+      world.write("X", "delivery/change", "success", "Delivered: X", "agent");
+      world.write("X", "delivery/lag", "success", "0 min 0 s", "agent");
+      Object.assign(expected.lines, { X: "Delivered: X" });
+      Object.assign(expected.lags, { X: "0 min 0 s" });
+    }
+    world.landed = {};
+    for (const { text, changes } of events) {
+      const [, at, kind, rest] = /^(\d+) (\w+) (.+)$/u.exec(text);
+      world.time = at * MINUTE;
+      if (kind === "merge") {
+        world.main.push(rest);
+        world.landed[rest] = world.time;
+        continue;
+      }
+      if (kind === "read") {
+        // The delivery agent makes this read. What the reference says it writes is written here.
+        expectChanges(expected, changes);
+        for (const change of changes) {
+          const [, record, commit, line] = /^(\w+) (\w) (.+)$/u.exec(change);
+          const context = record === "line" ? "change" : record;
+          world.write(
+            commit,
+            `delivery/${context}`,
+            "success",
+            line.replace(/(?<=serves )\w\b/u, idOf),
+            "agent",
+          );
+        }
+        continue;
+      }
+      const [, commit, what] = /^(\w) (.+)$/u.exec(rest);
+      stage(world, what, logs);
+      await world.run(commit);
+      const own = expectChanges(expected, changes);
+      assert.deepEqual(shorten(world.records), expected, text);
+      const [first] = world.summary;
+      assert.ok(first.startsWith(`**${own.text}`), first);
+      assert.equal(
+        world.summary.some((line) => line.startsWith("The commit keeps")),
+        own.kept,
+        text,
+      );
+    }
+  });
+}
+
+// A and then B on main, both landed at minute 0.
+const twoCommits = () => {
+  const world = new World({ A: [], B: ["A"] });
+  world.main = ["A", "B"];
+  world.landed = { A: 0, B: 0 };
+  world.jobs = finishedDeploy;
+  world.ending = "";
+  return world;
+};
+
+const linesOf = (world, name) =>
+  world.statuses
+    .get(name)
+    .filter(({ context }) => context === "delivery/change")
+    .map(({ description }) => world.named(description));
+
+test("writes the Delivered line again after another job's line lands on it", async () => {
+  // B's job settles A just before A's own job writes its line.
+  const world = twoCommits();
+  world.serves = "error";
+  world.beforeWrite = (name) => {
+    world.beforeWrite = () => undefined;
+    assert.equal(name, "A");
+    world.write(
+      "A",
+      "delivery/change",
+      "success",
+      `Delivered: the site serves ${B}`,
+      RUN_ACCOUNT,
+    );
+  };
+  await world.run("A");
+  const lines = linesOf(world, "A");
+  assert.deepEqual(
+    lines.map((line) => line.split(":")[0]),
+    ["Delivered", "Uncertain", "Delivered"],
+  );
+  assert.equal(lines[0], "Delivered: the site serves B");
+});
+
+test("repairs a buried Delivered line that a failed job left", async () => {
+  const world = twoCommits();
+  world.serves = "A";
+  await world.run("A");
+  world.write("A", "delivery/change", "failure", "Not delivered: x", "agent");
+  world.jobs = failedBefore;
+  await world.run("B");
+  assert.equal(linesOf(world, "A")[0], "Delivered: the site serves A");
+  assert.match(world.records.lines.B, /^Not delivered: failed at Install/u);
+});
+
+test("does not list the statuses of settled commits again", async () => {
+  const world = twoCommits();
+  world.serves = "A";
+  await world.run("A");
+  world.listed = [];
+  world.jobs = failedBefore;
+  await world.run("B");
+  assert.deepEqual([...new Set(world.listed)], ["B"]);
+});
+
+test("keeps trying for five minutes, and stops at the first read that confirms", async () => {
+  const world = twoCommits();
+  const reply = world.reply.bind(world);
+  const urls = [];
+  world.serves = "A";
+  world.reply = (url) => {
+    if (url.includes("revision.txt")) urls.push(url);
+    if (urls.length === 4) world.serves = "B";
+    return reply(url);
+  };
+  await world.run("B");
+  assert.equal(urls.length, 4);
+  assert.equal(new Set(urls).size, 4);
+  assert.equal(world.records.lines.B, "Delivered: the site serves B");
+  assert.equal(world.records.lags.B, "0 min 30 s, ended by a run's own check");
+  assert.ok(
+    world.summary.includes(
+      "First correct read: 30 s after the deploy step ended.",
+    ),
+  );
+
+  const never = twoCommits();
+  let reads = 0;
+  never.reply = (url) => {
+    if (url.includes("revision.txt")) reads += 1;
+    return Buffer.from(HOME);
+  };
+  await never.run("B");
+  assert.equal(reads, 31);
+  assert.match(never.records.lines.B, /own check got the home page$/u);
+  assert.equal(never.records.site, undefined);
+});
+
+test("settles nothing by a commit that a failed fetch left unknown", async () => {
+  const world = twoCommits();
+  world.serves = "A";
+  await world.run("A");
+  world.serves = "unknown";
+  world.fetches = false;
+  const before = world.records;
+  await world.run("B");
+  assert.match(world.records.lines.B, /could not look up in git/u);
+  assert.equal(world.records.site, before.site);
+
+  // A commit that git already knows needs no fetch.
+  world.serves = "B";
+  await world.run("B");
+  assert.equal(world.records.lines.B, "Delivered: the site serves B");
+});
+
+test("ends a lag at the first recorded read, whoever made it", async () => {
+  const world = twoCommits();
+  world.parents.C = ["B"];
+  world.names.set(idOf("C"), "C");
+  world.main.push("C");
+  world.landed.C = 0;
+  world.serves = "A";
+  await world.run("A");
+  world.jobs = {
+    validate: validated,
+    deploy: ended(DEPLOY_JOB, "failure", [[DEPLOY_STEP, "failure"]]),
+  };
+  await world.run("B");
+  assert.equal(world.records.lags.B, undefined);
+  // A later read of B is recorded on A, the last recorded delivery.
+  world.time = 7 * MINUTE;
+  const site = `the site serves ${B}`;
+  world.write("A", "delivery/site", "success", site, "agent");
+  world.time = 20 * MINUTE;
+  world.jobs = finishedDeploy;
+  world.serves = "C";
+  await world.run("C");
+  assert.equal(world.records.lines.B, "Delivered: the site serves C");
+  assert.equal(world.records.lags.B, "7 min 0 s, ended by a later read");
+  assert.equal(world.records.lags.C, "20 min 0 s, ended by a run's own check");
+});
+
+test("records no lag where the start is not known", async () => {
+  const world = twoCommits();
+  world.landed = {};
+  world.serves = "A";
+  await world.run("A");
+  assert.deepEqual(world.records.lags, {});
+  assert.ok(world.summary.some((line) => /^The lag of A is not/u.test(line)));
+});
+
+test("reads a revision only from a whole body that is one commit id", async () => {
+  const read = (body) =>
+    readRevision(async (url) =>
+      Buffer.from(new URL(url).pathname === "/" ? HOME : body),
+    );
+  for (const body of [A, `${A}\n`]) {
+    assert.deepEqual(await read(body), { kind: "commit", id: A });
+  }
+  for (const body of [
+    "",
+    `${A}\r\n`,
+    `${A}\n\n`,
+    `\n${A}`,
+    `\ufeff${A}`,
+    `${A} x\n`,
+    A + A,
+    A.slice(1),
+    A.toUpperCase(),
+    `id ${A}`,
+  ]) {
+    assert.deepEqual(
+      await read(body),
+      { kind: "other content" },
+      JSON.stringify(body),
+    );
+  }
+  assert.deepEqual(await read(HOME), { kind: "home page" });
+});
+
+test("asks git which commit contains which", (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "record-delivery-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const origin = join(directory, "origin");
+  const clone = join(directory, "clone");
+  const git = (cwd, ...args) =>
+    execFileSync(
+      "git",
+      ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args],
+      { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+    ).trim();
+  const commit = (message) => {
+    git(origin, "commit", "--quiet", "--allow-empty", "--message", message);
+    return git(origin, "rev-parse", "HEAD");
+  };
+  git(directory, "init", "--quiet", "--initial-branch=main", origin);
+  git(origin, "config", "commit.gpgsign", "false");
+  const first = commit("first");
+  const second = commit("second");
+  git(directory, "clone", "--quiet", origin, clone);
+  const third = commit("third");
+
+  const repository = gitRepository(clone);
+  assert.deepEqual(repository.main(), [first, second]);
+  assert.equal(repository.contains(second, first), true);
+  assert.equal(repository.contains(first, second), false);
+  assert.equal(repository.contains(third, first), false);
+  assert.equal(repository.knows(third), false);
+  assert.equal(repository.fetchMain(), true);
+  assert.equal(repository.contains(third, first), true);
+  assert.deepEqual(repository.main(), [first, second, third]);
+
+  rmSync(origin, { recursive: true });
+  assert.equal(repository.fetchMain(), false);
+  assert.equal(repository.contains(third, second), true);
+});
+
+// A GitHub client whose requests get the given replies, by path.
+const clientFor = (reply) => {
+  const requests = [];
+  const waits = [];
+  const client = githubClient(
+    {
+      GITHUB_API_URL: "https://api.example.com",
+      GITHUB_GRAPHQL_URL: "https://api.example.com/graphql",
+      GITHUB_REPOSITORY: "owner/name",
+      GITHUB_RUN_ID: "7",
+      GITHUB_TOKEN: "token",
+    },
+    async (ms) => waits.push(ms),
+    async (url, options) => {
+      const body = options.body && JSON.parse(options.body);
+      const { pathname, searchParams } = new URL(url);
+      requests.push(`${options.method} ${pathname}`);
+      const found = await reply(
+        pathname.replace("/repos/owner/name", ""),
+        Number(searchParams.get("page")),
+        body,
+      );
+      return typeof found === "number"
+        ? new Response("no", { status: found })
+        : new Response(
+            typeof found === "string" ? found : JSON.stringify(found),
+          );
+    },
+  );
+  return { client, requests, waits };
+};
+
+test("takes the newest listing of each job, once both have ended", async () => {
+  let polls = 0;
+  const job = (name, run_attempt, conclusion) => ({
+    name,
+    run_attempt,
+    conclusion,
+  });
+  const { client } = clientFor((path) => {
+    assert.equal(path, "/actions/runs/7/jobs");
+    polls += 1;
+    return {
+      jobs: [
+        job(VALIDATE_JOB, 1, "success"),
+        job(DEPLOY_JOB, 1, "failure"),
+        job(DEPLOY_JOB, 2, polls === 1 ? null : "success"),
+      ],
+    };
+  });
+  const { validate, deploy } = await client.jobs();
+  assert.equal(validate.run_attempt, 1);
+  assert.equal(deploy.conclusion, "success");
+  assert.equal(polls, 2);
+
+  const { client: none } = clientFor(() => ({ jobs: [] }));
+  await assert.rejects(none.jobs(), /have not ended/u);
+});
+
+test("tries a request again where the failure can pass", async () => {
+  const replies = [502, 429, []];
+  const passing = clientFor(() => replies.shift());
+  assert.deepEqual(await passing.client.statuses(A), []);
+  assert.equal(passing.waits.length, 2);
+
+  const refused = clientFor(() => 403);
+  await assert.rejects(refused.client.createStatus(A, {}), /HTTP 403/u);
+  assert.deepEqual(refused.requests, [`POST /repos/owner/name/statuses/${A}`]);
+
+  const logReplies = [404, "the log"];
+  const late = clientFor(() => logReplies.shift());
+  assert.equal(await late.client.jobLog(5), "the log");
+  assert.equal(await clientFor(() => 410).client.jobLog(5), null);
+});
+
+test("reads every page, and only the delivery statuses", async () => {
+  const status = (context, description) => ({ context, description });
+  const first = Array.from({ length: 100 }, () => status("other", null));
+  const { client } = clientFor((path, page, body) => {
+    if (path !== "/graphql") {
+      return page === 1 ? first : [status("delivery/lag", null)];
+    }
+    const { after } = body.variables;
+    return {
+      data: {
+        repository: {
+          object: {
+            history: {
+              pageInfo: { hasNextPage: after === null, endCursor: "next" },
+              nodes: after
+                ? [
+                    {
+                      oid: A,
+                      status: {
+                        contexts: [
+                          status("other", "x"),
+                          status("delivery/change", "Delivered: x"),
+                        ],
+                      },
+                    },
+                  ]
+                : [{ oid: B, status: null }],
+            },
+          },
+        },
+      },
+    };
+  });
+  assert.deepEqual(await client.statuses(A), [status("delivery/lag", "")]);
+  assert.deepEqual(
+    [...(await client.trackedCommits(B))],
+    [[A, [status("delivery/change", "Delivered: x")]]],
+  );
+});
+
+test("starts a lag at the merge, or at the push of a commit without one", async () => {
+  const pull = (changes) => ({
+    merged_at: "2026-12-26T12:06:20Z",
+    merge_commit_sha: A,
+    base: { ref: "main" },
+    ...changes,
+  });
+  const landed = (pulls, runs = []) =>
+    clientFor((path) =>
+      path.endsWith("/pulls") ? pulls : { workflow_runs: runs },
+    ).client.landedAt(A);
+  const runs = [
+    { created_at: "2026-12-26T14:00:00Z" },
+    { created_at: "2026-12-26T13:00:00Z" },
+  ];
+  assert.equal(await landed([pull()]), Date.parse("2026-12-26T12:06:20Z"));
+  for (const other of [
+    { merged_at: null },
+    { merge_commit_sha: X },
+    { base: { ref: "other" } },
+  ]) {
+    assert.equal(
+      await landed([pull(other)], runs),
+      Date.parse("2026-12-26T13:00:00Z"),
+    );
+  }
+  assert.equal(await landed([]), undefined);
+});

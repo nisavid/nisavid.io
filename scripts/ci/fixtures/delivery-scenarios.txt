@@ -1,0 +1,1971 @@
+# What the reference classifier of nisavid/pipelines gives after each event of its scenarios,
+# docs/delivery/nisavid-io/rehearsal at 3cf29d8272644d98c00b946bae586092eb3268eb. Generated from it, not written by hand.
+# The scenarios named T are sequences from its unit tests; "=" joins scenarios that differ only in what no rule looks at.
+# Under a name, each commit is listed with its parents. Commit X is on main before the others.
+# An indented line under an event says what changed: a commit's line, a lag, the site status, or the run's own line.
+
+log finished
+  i  functions: updating Node.js 22 (2nd Gen) function contact(us-central1)...
+  ✔  functions[contact(us-central1)] Successful update operation.
+  i  hosting[demo-site]: releasing new version...
+  ✔  hosting[demo-site]: release complete
+  ✔  Deploy complete!
+log finished-function-unchanged
+  ✔  functions[contact(us-central1)] Skipped (No changes detected)
+  i  hosting[demo-site]: releasing new version...
+  ✔  hosting[demo-site]: release complete
+  ✔  Deploy complete!
+log neither-out
+  === Deploying to 'demo-delivery-rehearsal'...
+  i  deploying functions, hosting
+  Error: the deploy could not go on
+log function-nothing-pages-not-out
+  ✔  functions[contact(us-central1)] Skipped (No changes detected)
+  Error: the deploy could not go on
+log both-nothing
+  ✔  functions[contact(us-central1)] Skipped (No changes detected)
+  ✔  hosting[demo-site]: Skipped (No changes detected)
+  Error: the deploy could not go on
+log function-out-pages-not-out
+  ✔  functions[contact(us-central1)] Successful update operation.
+  Error: the deploy could not go on
+log pages-out-function-not-out
+  i  hosting[demo-site]: releasing new version...
+  ✔  hosting[demo-site]: release complete
+  Error: the deploy could not go on
+log function-out-pages-not-named
+  ✔  functions[contact(us-central1)] Successful update operation.
+  i  hosting[demo-site]: releasing new version...
+  Error: the deploy could not go on
+log function-not-named-pages-not-out
+  i  functions: updating Node.js 22 (2nd Gen) function contact(us-central1)...
+  Error: There was an error deploying functions
+log function-nothing-pages-not-named
+  ✔  functions[contact(us-central1)] Skipped (No changes detected)
+  i  hosting[demo-site]: releasing new version...
+  Error: the deploy could not go on
+log no-part-named
+  === Deploying to 'demo-delivery-rehearsal'...
+  i  deploying functions, hosting
+log missing
+log both-out
+  ✔  functions[contact(us-central1)] Successful update operation.
+  ✔  hosting[demo-site]: release complete
+log function-nothing-pages-out
+  ✔  functions[contact(us-central1)] Skipped (No changes detected)
+  ✔  hosting[demo-site]: release complete
+
+scenario S01(a) = S01(b) = S39: ended by the run's own check
+A<
+0 merge A
+30 run A deploy finished, site A
+  line A Delivered: the site serves A
+  lag A 30 min by own
+  site A the site serves A
+  summary Delivered: the site serves A
+
+scenario S02
+A<  B<A
+0 merge A
+25 merge B
+30 run A deploy finished, site B
+  line A Delivered: the site serves B
+  lag A 30 min by own
+  site A the site serves B
+  summary Delivered: the site serves B
+
+scenario S03
+A<
+0 merge A
+10 run A checks failure at Test Elm
+  line A Not delivered: failed at Test Elm; production unchanged by this run
+  summary Not delivered: failed at Test Elm; production unchanged by this run
+
+scenario S04(a) = S08
+A<
+0 merge A
+15 run A job failure at Install dependencies
+  line A Not delivered: failed at Install dependencies; production unchanged by this run
+  summary Not delivered: failed at Install dependencies; production unchanged by this run
+
+scenario S04(b)
+A<
+0 merge A
+15 run A job timed_out at Install dependencies
+  line A Not delivered: failed at Install dependencies; production unchanged by this run
+  summary Not delivered: failed at Install dependencies; production unchanged by this run
+
+scenario S04(c)
+A<
+0 merge A
+15 run A job cancelled at Install dependencies
+  line A Not delivered: failed at Install dependencies; production unchanged by this run
+  summary Not delivered: failed at Install dependencies; production unchanged by this run
+
+scenario S05
+A<  B<A
+0 merge A
+5 merge B
+6 run A checks cancelled at Test Elm
+  line A Not delivered: failed at Test Elm; production unchanged by this run
+  summary Not delivered: failed at Test Elm; production unchanged by this run
+35 run B deploy finished, site B
+  line B Delivered: the site serves B
+  lag A 35 min by own; carried
+  lag B 30 min by own
+  site B the site serves B
+  summary Delivered: the site serves B
+
+scenario S06(a): step failure
+A<
+0 merge A
+30 run A deploy failure, log neither-out
+  line A Not delivered: failed at Deploy Hosting and Functions; production unchanged by this run
+  summary Not delivered: failed at Deploy Hosting and Functions; production unchanged by this run
+
+scenario S06(a): step timed out
+A<
+0 merge A
+30 run A deploy timed_out, log neither-out
+  line A Not delivered: failed at Deploy Hosting and Functions; production unchanged by this run
+  summary Not delivered: failed at Deploy Hosting and Functions; production unchanged by this run
+
+scenario S06(a): step cancelled
+A<
+0 merge A
+30 run A deploy cancelled, log neither-out
+  line A Not delivered: failed at Deploy Hosting and Functions; production unchanged by this run
+  summary Not delivered: failed at Deploy Hosting and Functions; production unchanged by this run
+
+scenario S06(b): step failure
+A<
+0 merge A
+30 run A deploy failure, log function-nothing-pages-not-out
+  line A Not delivered: failed at Deploy Hosting and Functions; production unchanged by this run
+  summary Not delivered: failed at Deploy Hosting and Functions; production unchanged by this run
+
+scenario S06(b): step timed out
+A<
+0 merge A
+30 run A deploy timed_out, log function-nothing-pages-not-out
+  line A Not delivered: failed at Deploy Hosting and Functions; production unchanged by this run
+  summary Not delivered: failed at Deploy Hosting and Functions; production unchanged by this run
+
+scenario S06(b): step cancelled
+A<
+0 merge A
+30 run A deploy cancelled, log function-nothing-pages-not-out
+  line A Not delivered: failed at Deploy Hosting and Functions; production unchanged by this run
+  summary Not delivered: failed at Deploy Hosting and Functions; production unchanged by this run
+
+scenario S06(c): step failure
+A<
+0 merge A
+30 run A deploy failure, log both-nothing
+  line A Not delivered: failed at Deploy Hosting and Functions; production unchanged by this run
+  summary Not delivered: failed at Deploy Hosting and Functions; production unchanged by this run
+
+scenario S06(c): step timed out
+A<
+0 merge A
+30 run A deploy timed_out, log both-nothing
+  line A Not delivered: failed at Deploy Hosting and Functions; production unchanged by this run
+  summary Not delivered: failed at Deploy Hosting and Functions; production unchanged by this run
+
+scenario S06(c): step cancelled
+A<
+0 merge A
+30 run A deploy cancelled, log both-nothing
+  line A Not delivered: failed at Deploy Hosting and Functions; production unchanged by this run
+  summary Not delivered: failed at Deploy Hosting and Functions; production unchanged by this run
+
+scenario S07(a)
+A<  B<A
+0 merge A
+15 run A job failure at Install dependencies
+  line A Not delivered: failed at Install dependencies; production unchanged by this run
+  summary Not delivered: failed at Install dependencies; production unchanged by this run
+16 merge B
+46 run B deploy finished, site error
+  line B Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+
+scenario S07(b)
+A<  B<A
+0 merge A
+15 run A job failure at Install dependencies
+  line A Not delivered: failed at Install dependencies; production unchanged by this run
+  summary Not delivered: failed at Install dependencies; production unchanged by this run
+16 merge B
+46 run B deploy finished, site B
+  line B Delivered: the site serves B
+  lag A 46 min by own; carried
+  lag B 30 min by own
+  site B the site serves B
+  summary Delivered: the site serves B
+
+scenario S09
+A<  B<A
+0 merge A
+15 run A job failure at Install dependencies
+  line A Not delivered: failed at Install dependencies; production unchanged by this run
+  summary Not delivered: failed at Install dependencies; production unchanged by this run
+20 merge B
+30 run A superseded, job success
+  summary only Not delivered by this run: a newer commit carries it
+
+scenario S10(a)
+A<
+0 merge A
+30 run A deploy failure, log function-out-pages-not-out
+  line A Partial: function released, pages not, for this commit
+  summary Partial: function released, pages not, for this commit
+
+scenario S10(b)
+A<
+0 merge A
+30 run A deploy failure, log pages-out-function-not-out
+  line A Partial: pages released, function not, for this commit
+  summary Partial: pages released, function not, for this commit
+
+scenario S11(a)
+A<
+0 merge A
+30 run A deploy failure, log function-out-pages-not-named
+  line A Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+
+scenario S11(b)
+A<
+0 merge A
+30 run A deploy failure, log function-not-named-pages-not-out
+  line A Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+
+scenario S11(c)
+A<
+0 merge A
+30 run A deploy failure, log function-nothing-pages-not-named
+  line A Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+
+scenario S12: log ends early
+A<
+0 merge A
+30 run A deploy timed_out, log no-part-named
+  line A Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+
+scenario S12: log missing
+A<
+0 merge A
+30 run A deploy timed_out, log missing
+  line A Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+
+scenario S13(a): after S04
+X<  A<X  B<A
+0 merge A
+15 run A job failure at Install dependencies
+  line A Not delivered: failed at Install dependencies; production unchanged by this run
+  summary Not delivered: failed at Install dependencies; production unchanged by this run
+40 merge B
+70 run B deploy finished, site B
+  line B Delivered: the site serves B
+  lag A 70 min by own; carried
+  lag B 30 min by own
+  site B the site serves B
+  summary Delivered: the site serves B
+
+scenario S13(a): after S06
+X<  A<X  B<A
+0 merge A
+30 run A deploy failure, log neither-out
+  line A Not delivered: failed at Deploy Hosting and Functions; production unchanged by this run
+  summary Not delivered: failed at Deploy Hosting and Functions; production unchanged by this run
+40 merge B
+70 run B deploy finished, site B
+  line B Delivered: the site serves B
+  lag A 70 min by own; carried
+  lag B 30 min by own
+  site B the site serves B
+  summary Delivered: the site serves B
+
+scenario S13(a): after S10
+X<  A<X  B<A
+0 merge A
+30 run A deploy failure, log function-out-pages-not-out
+  line A Partial: function released, pages not, for this commit
+  summary Partial: function released, pages not, for this commit
+40 merge B
+70 run B deploy finished, site B
+  line B Delivered: the site serves B
+  lag A 70 min by own; carried
+  lag B 30 min by own
+  site B the site serves B
+  summary Delivered: the site serves B
+
+scenario S13(a): after S30
+X<  A<X  B<A
+0 merge A
+30 run A deploy waiting
+  line A Not delivered: cancelled while waiting
+  summary Not delivered: cancelled while waiting
+40 merge B
+70 run B deploy finished, site B
+  line B Delivered: the site serves B
+  lag A 70 min by own; carried
+  lag B 30 min by own
+  site B the site serves B
+  summary Delivered: the site serves B
+
+scenario S13(a): after S22
+X<  A<X  B<A delivered X
+0 merge A
+30 run A deploy finished, site X
+  line A Uncertain, deploy finished
+  site X the site serves X
+  summary Uncertain: not claimed as delivered
+35 read site X
+  line A Not delivered: the site serves X
+40 merge B
+70 run B deploy finished, site B
+  line B Delivered: the site serves B
+  lag A 70 min by own; carried
+  lag B 30 min by own
+  site B the site serves B
+  summary Delivered: the site serves B
+
+scenario S13(b): after S04
+X<  A<X  B<A
+0 merge A
+15 run A job failure at Install dependencies
+  line A Not delivered: failed at Install dependencies; production unchanged by this run
+  summary Not delivered: failed at Install dependencies; production unchanged by this run
+70 run A deploy finished, site A
+  line A Delivered: the site serves A
+  lag A 70 min by own
+  site A the site serves A
+  summary Delivered: the site serves A
+
+scenario S13(b): after S06
+X<  A<X  B<A
+0 merge A
+30 run A deploy failure, log neither-out
+  line A Not delivered: failed at Deploy Hosting and Functions; production unchanged by this run
+  summary Not delivered: failed at Deploy Hosting and Functions; production unchanged by this run
+70 run A deploy finished, site A
+  line A Delivered: the site serves A
+  lag A 70 min by own
+  site A the site serves A
+  summary Delivered: the site serves A
+
+scenario S13(b): after S10
+X<  A<X  B<A
+0 merge A
+30 run A deploy failure, log function-out-pages-not-out
+  line A Partial: function released, pages not, for this commit
+  summary Partial: function released, pages not, for this commit
+70 run A deploy finished, site A
+  line A Delivered: the site serves A
+  lag A 70 min by own
+  site A the site serves A
+  summary Delivered: the site serves A
+
+scenario S13(b): after S30
+X<  A<X  B<A
+0 merge A
+30 run A deploy waiting
+  line A Not delivered: cancelled while waiting
+  summary Not delivered: cancelled while waiting
+70 run A deploy finished, site A
+  line A Delivered: the site serves A
+  lag A 70 min by own
+  site A the site serves A
+  summary Delivered: the site serves A
+
+scenario S13(b): after S22
+X<  A<X  B<A delivered X
+0 merge A
+30 run A deploy finished, site X
+  line A Uncertain, deploy finished
+  site X the site serves X
+  summary Uncertain: not claimed as delivered
+35 read site X
+  line A Not delivered: the site serves X
+70 run A deploy finished, site A
+  line A Delivered: the site serves A
+  lag A 70 min by own
+  site A the site serves A
+  summary Delivered: the site serves A
+
+scenario S14(a)
+A<
+0 merge A
+30 run A deploy cancelled, log both-out
+  line A Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+
+scenario S14(b)
+A<
+0 merge A
+30 run A deploy cancelled, log function-nothing-pages-out
+  line A Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+
+scenario S15(a): error
+A<
+0 merge A
+30 run A deploy finished, site error
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+
+scenario S15(a): timeout
+A<
+0 merge A
+30 run A deploy finished, site timeout
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+
+scenario S15(b)
+A<
+0 merge A
+30 run A deploy finished, check did not run
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+
+scenario S16
+A<
+0 merge A
+30 run A deploy finished, site home page
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+
+scenario S17
+X<  A<X delivered X
+0 merge A
+30 run A deploy finished, site X
+  line A Uncertain, deploy finished
+  site X the site serves X
+  summary Uncertain: not claimed as delivered
+
+scenario S18: after S11
+X<  A<X  B<A
+0 merge A
+30 run A deploy failure, log function-out-pages-not-named
+  line A Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+40 merge B
+70 run B deploy finished, site B
+  line A Delivered: the site serves B
+  line B Delivered: the site serves B
+  lag A 70 min by own
+  lag B 30 min by own
+  site B the site serves B
+  summary Delivered: the site serves B
+
+scenario S18: after S12
+X<  A<X  B<A
+0 merge A
+30 run A deploy timed_out, log no-part-named
+  line A Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+40 merge B
+70 run B deploy finished, site B
+  line A Delivered: the site serves B
+  line B Delivered: the site serves B
+  lag A 70 min by own
+  lag B 30 min by own
+  site B the site serves B
+  summary Delivered: the site serves B
+
+scenario S18: after S14
+X<  A<X  B<A
+0 merge A
+30 run A deploy cancelled, log both-out
+  line A Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+40 merge B
+70 run B deploy finished, site B
+  line A Delivered: the site serves B
+  line B Delivered: the site serves B
+  lag A 70 min by own
+  lag B 30 min by own
+  site B the site serves B
+  summary Delivered: the site serves B
+
+scenario S18: after S15
+X<  A<X  B<A
+0 merge A
+30 run A deploy finished, site error
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+40 merge B
+70 run B deploy finished, site B
+  line A Delivered: the site serves B
+  line B Delivered: the site serves B
+  lag A 70 min by own
+  lag B 30 min by own
+  site B the site serves B
+  summary Delivered: the site serves B
+
+scenario S18: after S16
+X<  A<X  B<A
+0 merge A
+30 run A deploy finished, site home page
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+40 merge B
+70 run B deploy finished, site B
+  line A Delivered: the site serves B
+  line B Delivered: the site serves B
+  lag A 70 min by own
+  lag B 30 min by own
+  site B the site serves B
+  summary Delivered: the site serves B
+
+scenario S18: after S17, B's run started by request
+X<  A<X  B<A delivered X
+0 merge A
+30 run A deploy finished, site X
+  line A Uncertain, deploy finished
+  site X the site serves X
+  summary Uncertain: not claimed as delivered
+40 merge B
+70 run B deploy finished, site B
+  line A Delivered: the site serves B
+  line B Delivered: the site serves B
+  lag A 70 min by own
+  lag B 30 min by own
+  site B the site serves B
+  summary Delivered: the site serves B
+
+scenario S19(a): after S15, B's read fails
+X<  A<X  B<A
+0 merge A
+30 run A deploy finished, site error
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+40 merge B
+70 run B deploy finished, site error
+  line B Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+
+scenario S19(a): after S15, B's read names X
+X<  A<X  B<A
+0 merge A
+30 run A deploy finished, site error
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+40 merge B
+70 run B deploy finished, site X
+  line B Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+
+scenario S19(b): after S15
+X<  A<X  B<A
+0 merge A
+30 run A deploy finished, site error
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+40 merge B
+70 run B deploy timed_out, log no-part-named
+  line B Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+
+scenario S19(c): after S15
+X<  A<X  B<A
+0 merge A
+30 run A deploy finished, site error
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+40 merge B
+60 run B deploy off
+  line B Not delivered: its deploy was skipped while deploys were switched off
+  summary Not delivered: its deploy was skipped while deploys were switched off
+
+scenario S19(a): after S12, B's read fails
+X<  A<X  B<A
+0 merge A
+30 run A deploy timed_out, log no-part-named
+  line A Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+40 merge B
+70 run B deploy finished, site error
+  line B Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+
+scenario S19(a): after S12, B's read names X
+X<  A<X  B<A
+0 merge A
+30 run A deploy timed_out, log no-part-named
+  line A Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+40 merge B
+70 run B deploy finished, site X
+  line B Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+
+scenario S19(b): after S12
+X<  A<X  B<A
+0 merge A
+30 run A deploy timed_out, log no-part-named
+  line A Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+40 merge B
+70 run B deploy timed_out, log no-part-named
+  line B Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+
+scenario S19(c): after S12
+X<  A<X  B<A
+0 merge A
+30 run A deploy timed_out, log no-part-named
+  line A Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+40 merge B
+60 run B deploy off
+  line B Not delivered: its deploy was skipped while deploys were switched off
+  summary Not delivered: its deploy was skipped while deploys were switched off
+
+scenario S20(a): later run partial
+A<
+0 merge A
+30 run A deploy finished, site A
+  line A Delivered: the site serves A
+  lag A 30 min by own
+  site A the site serves A
+  summary Delivered: the site serves A
+90 run A deploy failure, log function-out-pages-not-out
+  summary only Partial: function released, pages not, for this commit
+
+scenario S20(a): later run failed
+A<
+0 merge A
+30 run A deploy finished, site A
+  line A Delivered: the site serves A
+  lag A 30 min by own
+  site A the site serves A
+  summary Delivered: the site serves A
+90 run A deploy failure, log neither-out
+  summary only Not delivered: failed at Deploy Hosting and Functions; production unchanged by this run
+
+scenario S20(a): later run uncertain
+A<
+0 merge A
+30 run A deploy finished, site A
+  line A Delivered: the site serves A
+  lag A 30 min by own
+  site A the site serves A
+  summary Delivered: the site serves A
+90 run A deploy timed_out, log no-part-named
+  summary only Uncertain: not claimed as delivered
+
+scenario S20(b): later run partial
+A<
+0 merge A
+30 run A deploy finished, site error
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+90 run A deploy failure, log function-out-pages-not-out
+  summary only Partial: function released, pages not, for this commit
+
+scenario S20(b): later run failed
+A<
+0 merge A
+30 run A deploy finished, site error
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+90 run A deploy failure, log neither-out
+  summary only Not delivered: failed at Deploy Hosting and Functions; production unchanged by this run
+
+scenario S20(b): later run uncertain
+A<
+0 merge A
+30 run A deploy finished, site error
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+90 run A deploy timed_out, log no-part-named
+  summary only Uncertain: not claimed as delivered
+
+scenario S21(a): after S15, when asked
+X<  A<X  B<A
+0 merge A
+30 run A deploy finished, site error
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+35 read site A
+  line A Delivered: the site serves A
+  lag A 35 min by later
+  site A the site serves A
+
+scenario S21(b): after S15, when asked
+X<  A<X  B<A
+0 merge A
+30 run A deploy finished, site error
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+40 merge B
+45 read site B
+  line A Delivered: the site serves B
+  lag A 45 min by later
+  site A the site serves B
+
+scenario S21(a): after S16, when asked
+X<  A<X  B<A
+0 merge A
+30 run A deploy finished, site home page
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+35 read site A
+  line A Delivered: the site serves A
+  lag A 35 min by later
+  site A the site serves A
+
+scenario S21(b): after S16, when asked
+X<  A<X  B<A
+0 merge A
+30 run A deploy finished, site home page
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+40 merge B
+45 read site B
+  line A Delivered: the site serves B
+  lag A 45 min by later
+  site A the site serves B
+
+scenario S21(a): after S17, when asked
+X<  A<X  B<A delivered X
+0 merge A
+30 run A deploy finished, site X
+  line A Uncertain, deploy finished
+  site X the site serves X
+  summary Uncertain: not claimed as delivered
+35 read site A
+  line A Delivered: the site serves A
+  lag A 35 min by later
+  site A the site serves A
+
+scenario S21(b): after S17, when asked
+X<  A<X  B<A delivered X
+0 merge A
+30 run A deploy finished, site X
+  line A Uncertain, deploy finished
+  site X the site serves X
+  summary Uncertain: not claimed as delivered
+40 merge B
+45 read site B
+  line A Delivered: the site serves B
+  lag A 45 min by later
+  site A the site serves B
+
+scenario S21(a): after S15, after the next deploy
+X<  A<X  B<A
+0 merge A
+30 run A deploy finished, site error
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+40 merge B
+70 run B deploy finished, site error
+  line B Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+75 read site A
+  line A Delivered: the site serves A
+  lag A 75 min by later
+  site A the site serves A
+
+scenario S21(b): after S15, after the next deploy
+X<  A<X  B<A
+0 merge A
+30 run A deploy finished, site error
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+40 merge B
+70 run B deploy finished, site error
+  line B Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+75 read site B
+  line A Delivered: the site serves B
+  line B Delivered: the site serves B
+  lag A 75 min by later
+  lag B 35 min by later
+  site B the site serves B
+
+scenario S22: after S15
+X<  A<X delivered X
+0 merge A
+30 run A deploy finished, site error
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+35 read site X
+  line A Not delivered: the site serves X
+  site X the site serves X
+
+scenario S22: after S16
+X<  A<X delivered X
+0 merge A
+30 run A deploy finished, site home page
+  line A Uncertain, deploy finished
+  site X no revision file
+  summary Uncertain: not claimed as delivered
+35 read site X
+  line A Not delivered: the site serves X
+  site X the site serves X
+
+scenario S22: after S17
+X<  A<X delivered X
+0 merge A
+30 run A deploy finished, site X
+  line A Uncertain, deploy finished
+  site X the site serves X
+  summary Uncertain: not claimed as delivered
+35 read site X
+  line A Not delivered: the site serves X
+
+scenario S23(a)
+A<
+0 merge A
+30 run A deploy finished, site error
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+35 read site error
+
+scenario S23(b)
+A<
+0 merge A
+30 run A deploy finished, site error
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+35 read site home page
+
+scenario S24(a): after S11
+X<  A<X
+0 merge A
+30 run A deploy failure, log function-out-pages-not-named
+  line A Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+35 read site A
+
+scenario S24(a): after S12
+X<  A<X
+0 merge A
+30 run A deploy timed_out, log no-part-named
+  line A Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+35 read site A
+
+scenario S24(a): after S14
+X<  A<X
+0 merge A
+30 run A deploy cancelled, log both-out
+  line A Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+35 read site A
+
+scenario S24(b): after S11
+X<  A<X delivered X
+0 merge A
+30 run A deploy failure, log function-out-pages-not-named
+  line A Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+35 read site X
+  site X the site serves X
+
+scenario S24(b): after S12
+X<  A<X delivered X
+0 merge A
+30 run A deploy timed_out, log no-part-named
+  line A Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+35 read site X
+  site X the site serves X
+
+scenario S24(b): after S14
+X<  A<X delivered X
+0 merge A
+30 run A deploy cancelled, log both-out
+  line A Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+35 read site X
+  site X the site serves X
+
+scenario S25: A uncertain
+A<  B<A
+0 merge A
+30 run A deploy finished, site error
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+40 merge B
+70 run B deploy finished, site B
+  line A Delivered: the site serves B
+  line B Delivered: the site serves B
+  lag A 70 min by own
+  lag B 30 min by own
+  site B the site serves B
+  summary Delivered: the site serves B
+
+scenario S25: A superseded = S40
+A<  B<A
+0 merge A
+25 merge B
+30 run A superseded, job success
+  line A Not delivered by this run: a newer commit carries it
+  summary Not delivered by this run: a newer commit carries it
+60 run B deploy finished, site B
+  line B Delivered: the site serves B
+  lag A 60 min by own; carried
+  lag B 35 min by own
+  site B the site serves B
+  summary Delivered: the site serves B
+
+scenario S26
+A<
+0 merge A
+60 read site home page
+
+scenario S27(a)
+A<  B<A
+0 merge A
+25 merge B
+30 run A superseded, job success
+  line A Not delivered by this run: a newer commit carries it
+  summary Not delivered by this run: a newer commit carries it
+
+scenario S27(b)
+A<  B<A
+0 merge A
+25 merge B
+30 run A superseded, job failure
+  line A Not delivered by this run: a newer commit carries it
+  summary Not delivered by this run: a newer commit carries it
+
+scenario S27(c)
+A<  B<A
+0 merge A
+25 merge B
+30 run A deploy waiting
+  line A Not delivered by this run: a newer commit carries it
+  summary Not delivered by this run: a newer commit carries it
+
+scenario S28: B uncertain
+A<  B<A  C<B
+0 merge A
+25 merge B
+30 run A superseded, job success
+  line A Not delivered by this run: a newer commit carries it
+  summary Not delivered by this run: a newer commit carries it
+60 run B deploy finished, site error
+  line B Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+80 merge C
+110 run C deploy finished, site C
+  line B Delivered: the site serves C
+  line C Delivered: the site serves C
+  lag A 110 min by own; carried
+  lag B 85 min by own
+  lag C 30 min by own
+  site C the site serves C
+  summary Delivered: the site serves C
+
+scenario S28: B failed
+A<  B<A  C<B
+0 merge A
+25 merge B
+30 run A superseded, job success
+  line A Not delivered by this run: a newer commit carries it
+  summary Not delivered by this run: a newer commit carries it
+45 run B job failure at Install dependencies
+  line B Not delivered: failed at Install dependencies; production unchanged by this run
+  summary Not delivered: failed at Install dependencies; production unchanged by this run
+80 merge C
+110 run C deploy finished, site C
+  line C Delivered: the site serves C
+  lag A 110 min by own; carried
+  lag B 85 min by own; carried
+  lag C 30 min by own
+  site C the site serves C
+  summary Delivered: the site serves C
+
+scenario S28: B partial
+A<  B<A  C<B
+0 merge A
+25 merge B
+30 run A superseded, job success
+  line A Not delivered by this run: a newer commit carries it
+  summary Not delivered by this run: a newer commit carries it
+60 run B deploy failure, log function-out-pages-not-out
+  line B Partial: function released, pages not, for this commit
+  summary Partial: function released, pages not, for this commit
+80 merge C
+110 run C deploy finished, site C
+  line C Delivered: the site serves C
+  lag A 110 min by own; carried
+  lag B 85 min by own; carried
+  lag C 30 min by own
+  site C the site serves C
+  summary Delivered: the site serves C
+
+scenario S29
+A<  B<A
+0 merge A
+10 merge B
+20 run A deploy off
+  line A Not delivered: its deploy was skipped while deploys were switched off
+  summary Not delivered: its deploy was skipped while deploys were switched off
+
+scenario S30
+A<
+0 merge A
+30 run A deploy waiting
+  line A Not delivered: cancelled while waiting
+  summary Not delivered: cancelled while waiting
+
+scenario S31(a) = S31(b) = S34
+A<
+0 merge A
+20 run A deploy off
+  line A Not delivered: its deploy was skipped while deploys were switched off
+  summary Not delivered: its deploy was skipped while deploys were switched off
+
+scenario S32
+A<  B<A
+0 merge A
+20 run A deploy off
+  line A Not delivered: its deploy was skipped while deploys were switched off
+  summary Not delivered: its deploy was skipped while deploys were switched off
+40 merge B
+60 run B deploy off
+  line B Not delivered: its deploy was skipped while deploys were switched off
+  summary Not delivered: its deploy was skipped while deploys were switched off
+120 run B deploy finished, site B
+  line B Delivered: the site serves B
+  lag A 120 min by own; carried
+  lag B 80 min by own
+  site B the site serves B
+  summary Delivered: the site serves B
+
+scenario S33(a)
+A<  B<A
+0 merge A
+20 run A deploy off
+  line A Not delivered: its deploy was skipped while deploys were switched off
+  summary Not delivered: its deploy was skipped while deploys were switched off
+40 merge B
+70 run B deploy finished, site error
+  line B Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+
+scenario S33(b)
+A<  B<A
+0 merge A
+30 run A deploy finished, site A
+  line A Delivered: the site serves A
+  lag A 30 min by own
+  site A the site serves A
+  summary Delivered: the site serves A
+60 run A deploy off
+  summary only Not delivered: its deploy was skipped while deploys were switched off
+
+scenario S33(c)
+A<  B<A
+0 merge A
+30 run A deploy finished, site A
+  line A Delivered: the site serves A
+  lag A 30 min by own
+  site A the site serves A
+  summary Delivered: the site serves A
+
+scenario S35
+X<  A<X
+0 merge A
+30 run A deploy finished, site A
+  line A Delivered: the site serves A
+  lag A 30 min by own
+  site A the site serves A
+  summary Delivered: the site serves A
+90 read site X
+  site A Differs: the site serves X, last recorded delivery was A
+
+scenario S36
+A<
+0 merge A
+30 run A deploy finished, site A
+  line A Delivered: the site serves A
+  lag A 30 min by own
+  site A the site serves A
+  summary Delivered: the site serves A
+90 read site home page
+  site A no revision file
+
+scenario S37
+A<  B<A
+0 merge A
+30 run A deploy finished, site A
+  line A Delivered: the site serves A
+  lag A 30 min by own
+  site A the site serves A
+  summary Delivered: the site serves A
+40 merge B
+90 read site B
+  site A the site serves B
+
+scenario S38: error
+A<
+0 merge A
+30 run A deploy finished, site A
+  line A Delivered: the site serves A
+  lag A 30 min by own
+  site A the site serves A
+  summary Delivered: the site serves A
+90 read site error
+  site A Site not read: error
+
+scenario S38: timeout
+A<
+0 merge A
+30 run A deploy finished, site A
+  line A Delivered: the site serves A
+  lag A 30 min by own
+  site A the site serves A
+  summary Delivered: the site serves A
+90 read site timeout
+  site A Site not read: timeout
+
+scenario S39: ended by a later read
+A<
+0 merge A
+30 run A deploy finished, site error
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+50 read site A
+  line A Delivered: the site serves A
+  lag A 50 min by later
+  site A the site serves A
+
+scenario S41(a): A's log names no part
+A<  B<A
+0 merge A
+30 run A deploy timed_out, log no-part-named
+  line A Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+40 merge B
+70 run B deploy finished, site error
+  line B Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+75 read site A
+  line B Not delivered: the site serves A
+
+scenario S41(a): A's log shows both parts out
+A<  B<A
+0 merge A
+30 run A deploy cancelled, log both-out
+  line A Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+40 merge B
+70 run B deploy finished, site error
+  line B Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+75 read site A
+  line B Not delivered: the site serves A
+
+scenario S41(b): A's log names no part
+A<  B<A
+0 merge A
+30 run A deploy timed_out, log no-part-named
+  line A Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+40 merge B
+70 run B deploy finished, site error
+  line B Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+75 read site A
+
+scenario S41(b): A's log shows both parts out
+A<  B<A
+0 merge A
+30 run A deploy cancelled, log both-out
+  line A Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+40 merge B
+70 run B deploy finished, site error
+  line B Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+75 read site A
+
+scenario S42(a): one line break
+A<
+0 merge A
+30 run A deploy finished, site A + "\n"
+  line A Delivered: the site serves A
+  lag A 30 min by own
+  site A the site serves A
+  summary Delivered: the site serves A
+
+scenario S42(b): two line breaks
+A<
+0 merge A
+30 run A deploy finished, site A + "\n\n"
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+
+scenario S42(c): other text
+A<
+0 merge A
+30 run A deploy finished, site A + " built today\n"
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+
+scenario S43
+A<  B<A
+0 merge A
+15 run A job failure at Install dependencies
+  line A Not delivered: failed at Install dependencies; production unchanged by this run
+  summary Not delivered: failed at Install dependencies; production unchanged by this run
+20 merge B
+40 run B deploy timed_out, log no-part-named
+  line B Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+
+scenario S44 = S45
+A<  B<A
+0 merge A
+15 run A job failure at Install dependencies
+  line A Not delivered: failed at Install dependencies; production unchanged by this run
+  summary Not delivered: failed at Install dependencies; production unchanged by this run
+20 merge B
+30 run A superseded, job success
+  summary only Not delivered by this run: a newer commit carries it
+50 run B deploy timed_out, log no-part-named
+  line B Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+
+scenario S46
+A<  B<A  C<B
+0 merge A
+15 run A job failure at Install dependencies
+  line A Not delivered: failed at Install dependencies; production unchanged by this run
+  summary Not delivered: failed at Install dependencies; production unchanged by this run
+20 merge B
+35 run B job failure at Install dependencies
+  line B Not delivered: failed at Install dependencies; production unchanged by this run
+  summary Not delivered: failed at Install dependencies; production unchanged by this run
+40 merge C
+50 run B superseded, job success
+  summary only Not delivered by this run: a newer commit carries it
+70 run C deploy timed_out, log no-part-named
+  line C Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+
+scenario S47
+A<  B<A
+0 merge A
+15 run A job failure at Install dependencies
+  line A Not delivered: failed at Install dependencies; production unchanged by this run
+  summary Not delivered: failed at Install dependencies; production unchanged by this run
+20 merge B
+35 run B job failure at Install dependencies
+  line B Not delivered: failed at Install dependencies; production unchanged by this run
+  summary Not delivered: failed at Install dependencies; production unchanged by this run
+60 run B deploy timed_out, log no-part-named
+  line B Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+
+scenario S48
+A<
+0 merge A
+20 run A deploy off
+  line A Not delivered: its deploy was skipped while deploys were switched off
+  summary Not delivered: its deploy was skipped while deploys were switched off
+90 run A deploy timed_out, log no-part-named
+  line A Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+
+scenario S49
+A<  B<A
+0 merge A
+20 run A deploy off
+  line A Not delivered: its deploy was skipped while deploys were switched off
+  summary Not delivered: its deploy was skipped while deploys were switched off
+30 merge B
+50 run B deploy off
+  line B Not delivered: its deploy was skipped while deploys were switched off
+  summary Not delivered: its deploy was skipped while deploys were switched off
+90 run B deploy timed_out, log no-part-named
+  line B Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+
+scenario S50(a): later run failed
+A<  B<A
+0 merge A
+40 run A deploy timed_out, log no-part-named
+  line A Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+70 run A job failure at Install dependencies
+  summary only Not delivered: failed at Install dependencies; production unchanged by this run
+
+scenario S50(a): later run partial
+A<  B<A
+0 merge A
+40 run A deploy timed_out, log no-part-named
+  line A Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+70 run A deploy failure, log function-out-pages-not-out
+  summary only Partial: function released, pages not, for this commit
+
+scenario S50(a): later run cancelled while waiting
+A<  B<A
+0 merge A
+40 run A deploy timed_out, log no-part-named
+  line A Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+70 run A deploy waiting
+  summary only Not delivered: cancelled while waiting
+
+scenario S50(b): later run failed
+A<  B<A
+0 merge A
+15 run A job failure at Install dependencies
+  line A Not delivered: failed at Install dependencies; production unchanged by this run
+  summary Not delivered: failed at Install dependencies; production unchanged by this run
+20 merge B
+40 run B deploy timed_out, log no-part-named
+  line B Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+70 run B job failure at Install dependencies
+  summary only Not delivered: failed at Install dependencies; production unchanged by this run
+
+scenario S50(b): later run partial
+A<  B<A
+0 merge A
+15 run A job failure at Install dependencies
+  line A Not delivered: failed at Install dependencies; production unchanged by this run
+  summary Not delivered: failed at Install dependencies; production unchanged by this run
+20 merge B
+40 run B deploy timed_out, log no-part-named
+  line B Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+70 run B deploy failure, log function-out-pages-not-out
+  summary only Partial: function released, pages not, for this commit
+
+scenario S50(b): later run cancelled while waiting
+A<  B<A
+0 merge A
+15 run A job failure at Install dependencies
+  line A Not delivered: failed at Install dependencies; production unchanged by this run
+  summary Not delivered: failed at Install dependencies; production unchanged by this run
+20 merge B
+40 run B deploy timed_out, log no-part-named
+  line B Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+70 run B deploy waiting
+  summary only Not delivered: cancelled while waiting
+
+scenario S51(a)
+A<  B<A  C<B
+0 merge A
+15 run A job failure at Install dependencies
+  line A Not delivered: failed at Install dependencies; production unchanged by this run
+  summary Not delivered: failed at Install dependencies; production unchanged by this run
+20 merge B
+40 run B deploy timed_out, log no-part-named
+  line B Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+80 run B deploy finished, site B
+  line B Delivered: the site serves B
+  lag A 80 min by own; carried
+  lag B 60 min by own
+  site B the site serves B
+  summary Delivered: the site serves B
+
+scenario S51(b)
+A<  B<A  C<B
+0 merge A
+15 run A job failure at Install dependencies
+  line A Not delivered: failed at Install dependencies; production unchanged by this run
+  summary Not delivered: failed at Install dependencies; production unchanged by this run
+20 merge B
+40 run B deploy timed_out, log no-part-named
+  line B Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+60 merge C
+80 run C deploy finished, site C
+  line B Delivered: the site serves C
+  line C Delivered: the site serves C
+  lag A 80 min by own; carried
+  lag B 60 min by own
+  lag C 20 min by own
+  site C the site serves C
+  summary Delivered: the site serves C
+
+scenario S51(c)
+A<  B<A  C<B
+0 merge A
+15 run A job failure at Install dependencies
+  line A Not delivered: failed at Install dependencies; production unchanged by this run
+  summary Not delivered: failed at Install dependencies; production unchanged by this run
+20 merge B
+40 run B deploy timed_out, log no-part-named
+  line B Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+60 merge C
+80 run C deploy finished, site error
+  line C Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+90 read site C
+  line B Delivered: the site serves C
+  line C Delivered: the site serves C
+  lag A 90 min by later; carried
+  lag B 70 min by later
+  lag C 30 min by later
+  site C the site serves C
+
+scenario S52(a)
+X<  A<X delivered X
+0 merge A
+30 run A deploy finished, site A
+  line A Delivered: the site serves A
+  lag A 30 min by own
+  site A the site serves A
+  summary Delivered: the site serves A
+90 run A deploy finished, site error
+  summary only Uncertain: not claimed as delivered
+95 read site X
+  site A Differs: the site serves X, last recorded delivery was A
+
+scenario S52(b)
+X<  A<X delivered X
+0 merge A
+30 run A deploy finished, site A
+  line A Delivered: the site serves A
+  lag A 30 min by own
+  site A the site serves A
+  summary Delivered: the site serves A
+90 run A deploy finished, site X
+  site A Differs: the site serves X, last recorded delivery was A
+  summary only Uncertain: not claimed as delivered
+
+scenario S52(c)
+X<  A<X delivered X
+0 merge A
+30 run A deploy finished, site A
+  line A Delivered: the site serves A
+  lag A 30 min by own
+  site A the site serves A
+  summary Delivered: the site serves A
+90 run A deploy finished, site home page
+  site A no revision file
+  summary only Uncertain: not claimed as delivered
+
+scenario S52(d)
+X<  A<X delivered X
+0 merge A
+30 run A deploy finished, site A
+  line A Delivered: the site serves A
+  lag A 30 min by own
+  site A the site serves A
+  summary Delivered: the site serves A
+90 run A deploy finished, site A
+  summary only Delivered: the site serves A
+
+scenario S53(a)
+X<  A<X  B<A delivered X
+0 merge A
+30 run A deploy finished, site error
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+40 merge B
+70 run B deploy finished, site error
+  line B Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+75 read site X
+  line A Not delivered: the site serves X
+  site X the site serves X
+
+scenario S53(b)
+X<  A<X  B<A delivered X
+0 merge A
+30 run A deploy finished, site error
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+40 merge B
+70 run B deploy finished, site error
+  line B Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+75 read site X
+  line A Not delivered: the site serves X
+  site X the site serves X
+85 read site X
+  line B Not delivered: the site serves X
+
+scenario S54(a)
+A<  B<A  C<B
+0 merge A
+15 run A job failure at Install dependencies
+  line A Not delivered: failed at Install dependencies; production unchanged by this run
+  summary Not delivered: failed at Install dependencies; production unchanged by this run
+20 merge B
+35 run B checks failure at Test Elm
+  line B Not delivered: failed at Test Elm; production unchanged by this run
+  summary Not delivered: failed at Test Elm; production unchanged by this run
+
+scenario S54(b)
+A<  B<A  C<B
+0 merge A
+15 run A job failure at Install dependencies
+  line A Not delivered: failed at Install dependencies; production unchanged by this run
+  summary Not delivered: failed at Install dependencies; production unchanged by this run
+20 merge B
+50 run B deploy finished, site B
+  line B Delivered: the site serves B
+  lag A 50 min by own; carried
+  lag B 30 min by own
+  site B the site serves B
+  summary Delivered: the site serves B
+60 merge C
+75 run C checks failure at Test Elm
+  line C Not delivered: failed at Test Elm; production unchanged by this run
+  summary Not delivered: failed at Test Elm; production unchanged by this run
+
+scenario S55(a)
+X<  A<X delivered X
+0 merge A
+30 run A deploy finished, site A
+  line A Delivered: the site serves A
+  lag A 30 min by own
+  site A the site serves A
+  summary Delivered: the site serves A
+90 read site Z
+  site A Differs: the site serves a6349b7d06c5fb0968f9fd92fb7296c13d012436, last recorded delivery was A
+
+scenario S55(b)
+X<  A<X delivered X
+0 merge A
+30 run A deploy finished, site error
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+35 read site Z
+  line A Not delivered: the site serves a6349b7d06c5fb0968f9fd92fb7296c13d012436
+  site X Differs: the site serves a6349b7d06c5fb0968f9fd92fb7296c13d012436, last recorded delivery was X
+
+scenario S55(c)
+X<  A<X delivered X
+0 merge A
+30 run A deploy finished, site Z
+  line A Uncertain, deploy finished
+  site X Differs: the site serves a6349b7d06c5fb0968f9fd92fb7296c13d012436, last recorded delivery was X
+  summary Uncertain: not claimed as delivered
+
+scenario S56(a)
+A<  B<A
+0 merge A
+30 run A deploy finished, site A
+  line A Delivered: the site serves A
+  lag A 30 min by own
+  site A the site serves A
+  summary Delivered: the site serves A
+40 merge B
+70 run B deploy finished, site error
+  line B Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+100 run A deploy off
+  summary only Not delivered: its deploy was skipped while deploys were switched off
+
+scenario S56(b)
+A<  B<A
+0 merge A
+30 run A deploy finished, site A
+  line A Delivered: the site serves A
+  lag A 30 min by own
+  site A the site serves A
+  summary Delivered: the site serves A
+40 merge B
+70 run B deploy timed_out, log no-part-named
+  line B Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+100 run A deploy off
+  summary only Not delivered: its deploy was skipped while deploys were switched off
+
+scenario S57
+A<  B<A  C<B
+0 merge A
+15 run A job failure at Install dependencies
+  line A Not delivered: failed at Install dependencies; production unchanged by this run
+  summary Not delivered: failed at Install dependencies; production unchanged by this run
+20 merge B
+50 run B deploy finished, site B
+  line B Delivered: the site serves B
+  lag A 50 min by own; carried
+  lag B 30 min by own
+  site B the site serves B
+  summary Delivered: the site serves B
+60 merge C
+90 run C deploy finished, site error
+  line C Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+120 run A deploy off
+  summary only Not delivered: its deploy was skipped while deploys were switched off
+
+scenario T: a later run never undoes a recorded delivery: no reply
+X<  A<X  B<A  C<B delivered X
+0 merge A
+1 merge B
+10 run B deploy finished, site B
+  line B Delivered: the site serves B
+  lag B 9 min by own
+  site B the site serves B
+  summary Delivered: the site serves B
+20 run B deploy finished, site error
+  summary only Uncertain: not claimed as delivered
+30 read site X
+  site B Differs: the site serves X, last recorded delivery was B
+
+scenario T: a later run never undoes a recorded delivery: X
+X<  A<X  B<A  C<B delivered X
+0 merge A
+1 merge B
+10 run B deploy finished, site B
+  line B Delivered: the site serves B
+  lag B 9 min by own
+  site B the site serves B
+  summary Delivered: the site serves B
+20 run B deploy finished, site X
+  site B Differs: the site serves X, last recorded delivery was B
+  summary only Uncertain: not claimed as delivered
+30 read site X
+
+scenario T: a later run never undoes a recorded delivery: the home page
+X<  A<X  B<A  C<B delivered X
+0 merge A
+1 merge B
+10 run B deploy finished, site B
+  line B Delivered: the site serves B
+  lag B 9 min by own
+  site B the site serves B
+  summary Delivered: the site serves B
+20 run B deploy finished, site home page
+  site B no revision file
+  summary only Uncertain: not claimed as delivered
+30 read site X
+  site B Differs: the site serves X, last recorded delivery was B
+
+scenario T: a later run never undoes a recorded delivery: a stop
+X<  A<X  B<A  C<B delivered X
+0 merge A
+1 merge B
+10 run B deploy finished, site B
+  line B Delivered: the site serves B
+  lag B 9 min by own
+  site B the site serves B
+  summary Delivered: the site serves B
+20 run B deploy failure, log missing
+  summary only Uncertain: not claimed as delivered
+30 read site X
+  site B Differs: the site serves X, last recorded delivery was B
+
+scenario T: a later run never undoes a recorded delivery: a failure
+X<  A<X  B<A  C<B delivered X
+0 merge A
+1 merge B
+10 run B deploy finished, site B
+  line B Delivered: the site serves B
+  lag B 9 min by own
+  site B the site serves B
+  summary Delivered: the site serves B
+20 run B job failure at Install dependencies
+  summary only Not delivered: failed at Install dependencies; production unchanged by this run
+30 read site X
+  site B Differs: the site serves X, last recorded delivery was B
+
+scenario T: a rerun that ends after a later delivery leaves the commit delivered
+X<  A<X  B<A  C<B delivered X
+0 merge A
+1 merge B
+10 run A deploy finished, site error
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+20 run B deploy finished, site B
+  line A Delivered: the site serves B
+  line B Delivered: the site serves B
+  lag A 20 min by own
+  lag B 19 min by own
+  site B the site serves B
+  summary Delivered: the site serves B
+30 run A deploy finished, site error
+  summary only Uncertain: not claimed as delivered
+
+scenario T: an uncertain line written after a later commit's: finished, B's check got B
+X<  A<X  B<A  C<B delivered X
+0 merge A
+1 merge B
+10 run B deploy finished, site B
+  line B Delivered: the site serves B
+  lag B 9 min by own
+  site B the site serves B
+  summary Delivered: the site serves B
+20 run A deploy finished, site error
+  line A Delivered: the site serves B
+  lag A 10 min by own
+  summary Uncertain: not claimed as delivered
+30 read site B
+40 read site X
+  site B Differs: the site serves X, last recorded delivery was B
+
+scenario T: an uncertain line written after a later commit's: finished, B's check got error
+X<  A<X  B<A  C<B delivered X
+0 merge A
+1 merge B
+10 run B deploy finished, site error
+  line B Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+20 run A deploy finished, site error
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+30 read site B
+  line B Delivered: the site serves B
+  line A Delivered: the site serves B
+  lag A 30 min by later
+  lag B 29 min by later
+  site B the site serves B
+40 read site X
+  site B Differs: the site serves X, last recorded delivery was B
+
+scenario T: an uncertain line written after a later commit's: stopped, B's check got B
+X<  A<X  B<A  C<B delivered X
+0 merge A
+1 merge B
+10 run B deploy finished, site B
+  line B Delivered: the site serves B
+  lag B 9 min by own
+  site B the site serves B
+  summary Delivered: the site serves B
+20 run A deploy failure, log missing
+  line A Delivered: the site serves B
+  lag A 10 min by own
+  summary Uncertain: not claimed as delivered
+30 read site B
+40 read site X
+  site B Differs: the site serves X, last recorded delivery was B
+
+scenario T: an uncertain line written after a later commit's: stopped, B's check got error
+X<  A<X  B<A  C<B delivered X
+0 merge A
+1 merge B
+10 run B deploy finished, site error
+  line B Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+20 run A deploy failure, log missing
+  line A Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+30 read site B
+  line B Delivered: the site serves B
+  line A Delivered: the site serves B
+  lag A 30 min by later
+  lag B 29 min by later
+  site B the site serves B
+40 read site X
+  site B Differs: the site serves X, last recorded delivery was B
+
+scenario T: a later delivery settles a change that the commit it names reverts: BCA
+X<  A<X  B<A  C<B delivered X
+0 merge A
+1 merge B
+2 merge C
+10 run B deploy finished, site error
+  line B Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+20 run C deploy finished, site C
+  line B Delivered: the site serves C
+  line C Delivered: the site serves C
+  lag B 19 min by own
+  lag C 18 min by own
+  site C the site serves C
+  summary Delivered: the site serves C
+30 run A deploy finished, site error
+  line A Delivered: the site serves C
+  lag A 20 min by own
+  summary Uncertain: not claimed as delivered
+
+scenario T: a later delivery settles a change that the commit it names reverts: ABC
+X<  A<X  B<A  C<B delivered X
+0 merge A
+1 merge B
+2 merge C
+10 run A deploy finished, site error
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+20 run B deploy finished, site error
+  line B Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+30 run C deploy finished, site C
+  line A Delivered: the site serves C
+  line B Delivered: the site serves C
+  line C Delivered: the site serves C
+  lag A 30 min by own
+  lag B 29 min by own
+  lag C 28 min by own
+  site C the site serves C
+  summary Delivered: the site serves C
+
+scenario T: a later delivery settles a change that the commit it names reverts: BAC
+X<  A<X  B<A  C<B delivered X
+0 merge A
+1 merge B
+2 merge C
+10 run B deploy finished, site error
+  line B Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+20 run A deploy finished, site error
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+30 run C deploy finished, site C
+  line B Delivered: the site serves C
+  line A Delivered: the site serves C
+  line C Delivered: the site serves C
+  lag A 30 min by own
+  lag B 29 min by own
+  lag C 28 min by own
+  site C the site serves C
+  summary Delivered: the site serves C
+
+scenario T: a run without a read writes the lag of a commit already carried
+X<  A<X  B<A  C<B delivered X
+0 merge A
+1 merge B
+10 run B deploy finished, site B
+  line B Delivered: the site serves B
+  lag B 9 min by own
+  site B the site serves B
+  summary Delivered: the site serves B
+20 run A superseded, job success
+  line A Not delivered by this run: a newer commit carries it
+  lag A 10 min by own; carried
+  summary Not delivered by this run: a newer commit carries it
+
+scenario T: the last recorded delivery never moves to an older commit
+X<  A<X  B<A  C<B delivered X
+0 merge A
+1 merge B
+10 run A deploy finished, site error
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+20 run B deploy finished, site B
+  line A Delivered: the site serves B
+  line B Delivered: the site serves B
+  lag A 20 min by own
+  lag B 19 min by own
+  site B the site serves B
+  summary Delivered: the site serves B
+30 read site A
+  site B Differs: the site serves A, last recorded delivery was B
+40 read site A
+
+scenario T: an unconfirmed deploy, then a stopped one, then a read of X
+X<  A<X  B<A  C<B delivered X
+0 merge A
+10 run A deploy finished, site error
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+20 run A deploy failure, log missing
+  summary only Uncertain: not claimed as delivered
+30 read site X
+  line A Not delivered: the site serves X
+  site X the site serves X
+40 run A deploy failure, log missing
+  line A Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+50 read site X
+
+scenario T: an unconfirmed deploy, then a stopped one, then a read of A
+X<  A<X  B<A  C<B delivered X
+0 merge A
+10 run A deploy finished, site error
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+20 run A deploy failure, log missing
+  summary only Uncertain: not claimed as delivered
+30 read site A
+  line A Delivered: the site serves A
+  lag A 30 min by later
+  site A the site serves A
+
+scenario T: a skipped run leaves the commit's line
+X<  A<X  B<A  C<B delivered X
+0 merge A
+1 merge B
+10 run A job failure at Install dependencies
+  line A Not delivered: failed at Install dependencies; production unchanged by this run
+  summary Not delivered: failed at Install dependencies; production unchanged by this run
+20 run A superseded, job success
+  summary only Not delivered by this run: a newer commit carries it
+40 run A deploy off
+  summary only Not delivered: its deploy was skipped while deploys were switched off
+
+scenario T: a stopped deploy is settled only through a later one: B's check names A
+X<  A<X  B<A  C<B delivered X
+0 merge A
+1 merge B
+10 run A deploy failure, log missing
+  line A Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+20 run B deploy finished, site A
+  line B Uncertain, deploy finished
+  site X the site serves A
+  summary Uncertain: not claimed as delivered
+30 read site A
+  line B Not delivered: the site serves A
+
+scenario T: a stopped deploy is settled only through a later one: B's check names B
+X<  A<X  B<A  C<B delivered X
+0 merge A
+1 merge B
+10 run A deploy failure, log missing
+  line A Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+20 run B deploy finished, site B
+  line A Delivered: the site serves B
+  line B Delivered: the site serves B
+  lag A 20 min by own
+  lag B 19 min by own
+  site B the site serves B
+  summary Delivered: the site serves B
+
+scenario T: a run's own check settles no commit as not delivered
+X<  A<X  B<A  C<B delivered X
+0 merge A
+1 merge B
+10 run A deploy finished, site error
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+20 run B deploy finished, site X
+  line B Uncertain, deploy finished
+  site X the site serves X
+  summary Uncertain: not claimed as delivered
+
+scenario T: a run's own check settles an earlier commit that it names
+X<  A<X  B<A  C<B delivered X
+0 merge A
+1 merge B
+10 run A deploy finished, site error
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+20 run B deploy finished, site A
+  line A Delivered: the site serves A
+  line B Uncertain, deploy finished
+  lag A 20 min by own
+  site A the site serves A
+  summary Uncertain: not claimed as delivered
+
+scenario T: a later finished deploy replaces an uncertain line
+X<  A<X  B<A  C<B delivered X
+0 merge A
+10 run A deploy failure, log missing
+  line A Uncertain, deploy stopped
+  summary Uncertain: not claimed as delivered
+20 run A deploy finished, site error
+  line A Uncertain, deploy finished
+  summary Uncertain: not claimed as delivered
+30 run A deploy finished, site A
+  line A Delivered: the site serves A
+  lag A 30 min by own
+  site A the site serves A
+  summary Delivered: the site serves A
