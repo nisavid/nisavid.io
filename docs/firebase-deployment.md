@@ -5,10 +5,12 @@ from `main` to the existing Firebase project, `xenon-sentry-395319`. Deployment
 runs only while the repository variable `FIREBASE_DEPLOY_ENABLED` is exactly
 `true`. It was set to `true` on 2026-10-28, so each merge to `main` deploys
 Hosting and Functions to production once validation passes, unless a newer
-commit is already on `main`. Because queued deployments can cancel one another,
-check the "Firebase deployment" run for the latest `main` commit; if it did not
-deploy (cancelled, failed, or skipped), run the workflow manually from `main`,
-which deploys too. A manual run also serves verification and retries.
+commit is already on `main`. A manual run from `main` deploys under the same
+conditions. Queued deployments can cancel one another, and a run can fail or
+skip its deploy, so the workflow records the result as commit statuses.
+[Production delivery](../AGENTS.md#production-delivery) says how to read them,
+when another deploy is due, and who starts it. Do not run the workflow manually
+only because the latest commit did not deploy.
 
 Authentication uses GitHub OIDC and Google Workload Identity Federation (WIF)
 through a dedicated deployment service account. There is no service-account JSON
@@ -554,20 +556,48 @@ Security Cloud.
    confirm email delivery. Verify the deployed function uses Node.js 22 and the
    intended secret and parameters. A green build alone does not prove live email
    delivery.
-7. Subsequent accepted merges to `main` run validation and automatically deploy
-   while the gate is enabled. Check each deployment result before declaring its
-   fixes live.
+7. Subsequent accepted merges to `main` run validation. If it passes while the
+   gate is enabled, the workflow starts a deploy, unless a newer commit is
+   already on `main`. Before declaring a commit's fixes live, check all of
+   these:
+
+   - The commit, or a later one that contains it, is recorded as delivered, as
+     [Production delivery](../AGENTS.md#production-delivery) describes. A red
+     line can stay on a commit that a later one delivered; its `delivery/lag`
+     status, if it has one, is then marked "carried".
+   - A fresh read of `https://nisavid.io/revision.txt`, by you or by the
+     delivery agent, names the commit or a later one that contains it. Add a new
+     query string to each read, so that no cache answers it. Do not go by the
+     color of `delivery/site`: a run's check that gets no usable reply writes no
+     such status, and when the record jobs of two runs overlap, the older read
+     can be written last. An old green status can therefore be the newest one.
+   - No later commit on `main` has reverted or replaced the fixes. Neither the
+     statuses nor the read shows a revert: a commit that reverts another still
+     contains it in its history, so the original stays recorded as delivered
+     while the revert is live.
 
 Firebase Hosting and Functions are **not an atomic release**. One component can
-succeed while the other fails; inspect both results before declaring a change
-live. The workflow serializes production deployments and checks that the commit
-is still the current `main` before deployment. For a failed or superseded run,
-dispatch a new run from current `main` rather than using an old workflow run to
-roll production backward. To roll back intentionally, revert through a new PR
-and deploy the resulting `main`; assess any partly deployed Functions change
-separately from a Hosting rollback.
+succeed while the other fails; the run's summary shows what is known of the
+outcome. The workflow serializes production deployments and checks that the
+commit is still the current `main` before deployment. After a failed or
+superseded run, [Production delivery](../AGENTS.md#production-delivery) says
+whether another deploy is due and who starts it. Such a deploy is a new run from
+the latest `main`; never use an old workflow run to roll production backward. To
+roll back intentionally, revert through a new PR. Its merge deploys the
+resulting `main` as item 7 describes, so only while the gate is on. If the gate
+is off, switching deploys back on does not deploy the revert by itself. It only
+permits the catch-up deploy that Production delivery describes, which the
+delivery agent starts once all the start conditions there are met. For example,
+if a check that runs before the deploy fails, it must be fixed first. Assess any
+partly deployed Functions change separately from a Hosting rollback.
 
 The gate can be set to `false` to prevent new production jobs during setup or
 incident handling. Changing it does not stop a deployment that has already
-started. No production deployment should be reported as verified until the
-authenticated GitHub run and the live checks above have succeeded.
+started.
+
+A Delivered line shows that a deploy containing the commit finished, and which
+commit the site served when it was read. It does not show that the commit's
+changes are still live (see item 7), or that App Check or email delivery works;
+report those two as verified only after checking them live, as in item 6. The
+revision file is part of Hosting, so a read of it does not show which version of
+the function runs.
