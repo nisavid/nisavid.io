@@ -10,6 +10,7 @@ import {
   deployStepLog,
   judgeJobs,
   keepsLine,
+  outcomeOf,
   parseLine,
   servedCommit,
   siteLine,
@@ -264,7 +265,8 @@ class Records {
    * Write a record line, unless the commit keeps the one it has. Record jobs can overlap, so the
    * commit is looked at just before and just after. If the newest line that landed in between is
    * one that the commit keeps, it is written again: a Delivered line by `look`, any other
-   * here, linked to the run that it came from.
+   * here, linked to the run that it came from. One that landed after the run's own line stays,
+   * unless its job keeps the run's line in turn: that job then writes the run's line again.
    * @param {string} sha - The commit.
    * @param {import("./delivery-rules.mjs").Line} line - The line.
    * @param {string} outcome - The outcome of the run or, for a line that settles, "finished".
@@ -280,11 +282,16 @@ class Records {
     // A write that is retried can leave the run's own line there twice.
     const isOwn = ({ target_url: url, description }) =>
       url === this.#runUrl && description === line.description;
-    const landed = this.#statuses
+    const changes = this.#statuses
       .get(sha)
-      .find((status) => status.context === CHANGE && !isOwn(status));
-    if (!keepsLine(landed?.description, outcome) || landed.id > own.id) {
-      return true;
+      .filter(({ context }) => context === CHANGE);
+    const landed = changes.find((status) => !isOwn(status));
+    if (!keepsLine(landed?.description, outcome)) return true;
+    if (landed.id > own.id) {
+      return (
+        isOwn(changes[0]) ||
+        keepsLine(line.description, outcomeOf(landed.description))
+      );
     }
     const { state, description, target_url: url } = landed;
     await this.write(sha, CHANGE, statusLine(state, description), url);

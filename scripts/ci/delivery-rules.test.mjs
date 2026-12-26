@@ -12,6 +12,7 @@ import {
   deployStepLog,
   judgeJobs,
   keepsLine,
+  outcomeOf,
   servedCommit,
   siteLine,
   sortParts,
@@ -224,6 +225,20 @@ test("leaves a commit's line where a later run cannot change it", () => {
     [failed, "switched off", true],
   ]) {
     assert.equal(keepsLine(present, outcome), keeps, `${present}, ${outcome}`);
+  }
+});
+
+test("tells the outcome of the run that wrote a line", () => {
+  const superseded = deployJob("success", step(SUPERSEDED_STEP, "success"));
+  for (const [{ description }, outcome] of [
+    [deliveredLine(commit), "finished"],
+    [unconfirmedLine({ kind: "none" }), "finished"],
+    [stoppedLine(null), "failed"],
+    [judge(deployJob("skipped")).line, "switched off"],
+    [judge(superseded).line, "superseded"],
+    [judge(deployJob("failure", step("x", "failure"))).line, "failed"],
+  ]) {
+    assert.equal(outcomeOf(description), outcome, description);
   }
 });
 

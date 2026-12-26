@@ -17,6 +17,9 @@ const NOT_NAMED = "not named";
 
 const UNCERTAIN = "Uncertain: not claimed as delivered";
 const DEPLOY_FINISHED = "its deploy finished";
+const SWITCHED_OFF =
+  "Not delivered: its deploy was skipped while deploys were switched off";
+const SUPERSEDED = "Not delivered by this run: a newer commit carries it";
 const DESCRIPTION_LIMIT = 140; // GitHub refuses a longer status description.
 
 /**
@@ -163,10 +166,7 @@ export function judgeJobs(validate, deploy, newest) {
     steps.find((step) => stepResult(step) === "stopped");
   const superseded = {
     outcome: "superseded",
-    line: statusLine(
-      "failure",
-      "Not delivered by this run: a newer commit carries it",
-    ),
+    line: statusLine("failure", SUPERSEDED),
   };
   const failed = (step, job) => ({
     outcome: "failed",
@@ -179,10 +179,7 @@ export function judgeJobs(validate, deploy, newest) {
   if (deploy.conclusion === "skipped") {
     return {
       outcome: "switched off",
-      line: statusLine(
-        "failure",
-        "Not delivered: its deploy was skipped while deploys were switched off",
-      ),
+      line: statusLine("failure", SWITCHED_OFF),
     };
   }
   const { steps } = deploy;
@@ -307,6 +304,19 @@ export function stoppedLine(log) {
     "pending",
     `${UNCERTAIN}; its deploy stopped, and its log shows ${shown}`,
   );
+}
+
+/**
+ * The outcome of the run that wrote a line, as closely as {@link keepsLine} needs it.
+ * @param {string} description - The line's text.
+ * @returns {string} The outcome. Any run that neither finished its deploy nor was skipped counts
+ * as "failed".
+ */
+export function outcomeOf(description) {
+  if (description === SWITCHED_OFF) return "switched off";
+  if (description === SUPERSEDED) return "superseded";
+  const { delivered, finished } = parseLine(description);
+  return delivered || finished ? "finished" : "failed";
 }
 
 /**

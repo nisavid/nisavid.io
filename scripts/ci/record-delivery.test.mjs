@@ -1014,6 +1014,9 @@ const switchedOff = {
 };
 const FINISHED =
   "Uncertain: not claimed as delivered; its deploy finished, but the run's own check got the home page";
+const STOPPED =
+  "Uncertain: not claimed as delivered; its deploy stopped, and its log is lost";
+const SUPERSEDED = "Not delivered by this run: a newer commit carries it";
 const NOT_SERVED = `Not delivered: the site serves ${X}`;
 
 for (const [outcome, jobs, landed] of [
@@ -1087,14 +1090,41 @@ test("leaves a newer line on top of its own", async () => {
   await world.run("A");
   assert.equal(linesOf(world, "A")[0], NOT_SERVED);
   assert.equal(linesOf(world, "A").length, 2);
+  assert.deepEqual(keeps(world), [
+    `The commit keeps another line: ${NOT_SERVED}`,
+  ]);
 });
+
+for (const [own, jobs, other, landed, kept] of [
+  ["failed", failedBefore, "finished", FINISHED, true],
+  ["failed", failedBefore, "stopped", STOPPED, true],
+  ["stopped", stoppedDeploy, "finished", FINISHED, true],
+  // The other job keeps this run's line, so it is about to put it back.
+  ["stopped", stoppedDeploy, "stopped", STOPPED, false],
+  ["switched off", switchedOff, "superseded", SUPERSEDED, false],
+  // Either line may replace the other, so the newer one just stands.
+  ["failed", failedBefore, "failed", "Not delivered: failed at x", false],
+]) {
+  test(`${kept ? "names" : "does not name"} a ${other} run's line that lands on a ${own} run's`, async () => {
+    const world = mainOf("A");
+    world.jobs = jobs;
+    afterOwnLine(world, () => land(world, landed));
+    await world.run("A");
+    assert.equal(linesOf(world, "A")[0], landed);
+    assert.equal(linesOf(world, "A").length, 2);
+    assert.deepEqual(
+      keeps(world),
+      kept ? [`The commit keeps another line: ${landed}`] : [],
+    );
+  });
+}
 
 test("leaves its line where another job has written it again", async () => {
   // The other job's line landed on this one, and that job has put this one back.
   const world = mainOf("A");
   world.jobs = switchedOff;
   afterOwnLine(world, (status) => {
-    land(world, "Not delivered by this run: a newer commit carries it");
+    land(world, SUPERSEDED);
     world.write(...status);
   });
   await world.run("A");
@@ -1113,6 +1143,18 @@ test("does not take a second copy of its own line for another job's", async () =
   await alone.run("A");
   assert.equal(linesOf(alone, "A").length, 2);
   assert.deepEqual(keeps(alone), []);
+
+  // The second copy is the newest line, even on top of a line that the commit would keep.
+  const between = mainOf("A");
+  between.jobs = failedBefore;
+  afterOwnLine(between, (status) => {
+    land(between, FINISHED);
+    between.write(...status);
+  });
+  await between.run("A");
+  assert.match(linesOf(between, "A")[0], /^Not delivered: failed at/u);
+  assert.equal(linesOf(between, "A").length, 3);
+  assert.deepEqual(keeps(between), []);
 
   const overlapped = mainOf("A");
   overlapped.jobs = failedBefore;
