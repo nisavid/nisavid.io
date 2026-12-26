@@ -127,6 +127,7 @@ test("fails on every module that cannot be generated", async (t) => {
   );
   assert.match(unreadable, /EISDIR/);
   assert.equal(existsSync(output("Malformed")), false);
+  assert.match(readFileSync(output("Good"), "utf-8"), /module Good/);
   assert.deepEqual(generatedLines(logged), []);
 });
 
