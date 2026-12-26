@@ -56,16 +56,16 @@ export async function readRevision(get) {
 /**
  * Read the site until it serves a commit that contains the deployed one, for up to five minutes.
  * @param {string} sha - The deployed commit.
+ * @param {Map<string, number>} saw - Takes in when the check first saw each commit, also where
+ * the check then breaks down.
  * @param {object} deps - What {@link recordRun} works with.
- * @returns {Promise<object>} The last read, with its time, whether it confirms the deploy, and
- * the time at which the check first `saw` each commit.
+ * @returns {Promise<object>} The last read, with its time and whether it confirms the deploy.
  */
-async function checkSite(sha, deps) {
+async function checkSite(sha, saw, deps) {
   const { get, git, now, sleep } = deps;
-  const saw = new Map();
   const deadline = now() + CHECK_LIMIT;
   for (;;) {
-    let read = { ...(await readRevision(get)), at: now(), saw };
+    let read = { ...(await readRevision(get)), at: now() };
     if (read.kind === "commit") {
       if (!saw.has(read.id)) saw.set(read.id, read.at);
       const fetched = git.fetchMain();
@@ -77,6 +77,37 @@ async function checkSite(sha, deps) {
     if (now() + CHECK_INTERVAL > deadline) return read;
     await sleep(CHECK_INTERVAL);
   }
+}
+
+/**
+ * Link to a run, with the time at which its check first saw each commit. The time of a status is
+ * when it was written, which can be long after the read, and the plan fixes the text of a line.
+ * @param {string} runUrl - The address of the run.
+ * @param {Map<string, number>} saw - When the run's own check first saw each commit.
+ * @returns {string} The address, with the times in its fragment if there are any.
+ */
+function linkTo(runUrl, saw) {
+  const seen = [...saw].map(
+    ([id, at]) => `${id}@${new Date(at).toISOString()}`,
+  );
+  return seen.length > 0 ? `${runUrl}#saw=${seen.join(",")}` : runUrl;
+}
+
+/**
+ * The reads that a status holds: those in its link and, unless the link has it, the one that its
+ * text names, at the time of the status.
+ * @param {object} status - The status.
+ * @returns {Map<string, number>} The time of the read of each commit.
+ */
+function readsIn(status) {
+  const reads = new Map();
+  const served = servedCommit(status.description);
+  if (served) reads.set(served, Date.parse(status.created_at));
+  const seen = /([0-9a-f]{40})@(\d{4}-\d\d-\d\dT[\d:.]+Z)/gu;
+  for (const [, id, at] of (status.target_url ?? "").matchAll(seen)) {
+    reads.set(id, Date.parse(at));
+  }
+  return reads;
 }
 
 /**
@@ -276,9 +307,8 @@ class Records {
     for (const sha of this.main.slice(Math.max(start, 0))) {
       if (!this.of(sha)) continue;
       for (const status of await this.reload(sha)) {
-        const id = servedCommit(status.description);
         const own = status.creator?.login === RUN_ACCOUNT;
-        if (id) found.push({ id, at: Date.parse(status.created_at), own });
+        for (const [id, at] of readsIn(status)) found.push({ id, at, own });
       }
     }
     return found;
@@ -334,7 +364,8 @@ async function writeLags(records, saw, deps) {
   const reads =
     starts.length > 0 ? await records.reads(Math.min(...starts)) : [];
   for (const [id, at] of saw) reads.push({ id, at, own: true });
-  reads.sort((a, b) => a.at - b.at);
+  // The delivery agent can write a run's line again with its link, and so with the same time.
+  reads.sort((a, b) => a.at - b.at || b.own - a.own);
 
   const notes = [];
   for (const [sha, start] of landed) {
@@ -376,13 +407,14 @@ export async function recordRun(deps) {
   const { validate, deploy } = await github.jobs();
   const judged = judgeJobs(validate, deploy, git.main().at(-1) === sha);
   let { line } = judged;
-  let read = { kind: "none", saw: new Map() };
+  const saw = new Map();
+  let read = { kind: "none" };
   if (judged.outcome === "stopped") {
     const log = await github.jobLog(deploy.id);
     line = stoppedLine(log === null ? null : deployStepLog(log));
   } else if (judged.outcome === "finished") {
     try {
-      read = await checkSite(sha, deps);
+      read = await checkSite(sha, saw, deps);
     } catch (error) {
       console.error(error);
     }
@@ -396,7 +428,7 @@ export async function recordRun(deps) {
     say(`First correct read: ${seconds} s after the deploy step ended.`);
   }
 
-  const records = new Records({ github, runUrl });
+  const records = new Records({ github, runUrl: linkTo(runUrl, saw) });
   if (!(await records.writeLine(sha, line, judged.outcome))) {
     say(`The commit keeps another line: ${records.of(sha).line}`);
   }
@@ -407,7 +439,7 @@ export async function recordRun(deps) {
   for (const settled of await settle(records, read.id, git.contains)) {
     say(`Settled as delivered: ${settled}.`);
   }
-  for (const note of await writeLags(records, read.saw, deps)) say(note);
+  for (const note of await writeLags(records, saw, deps)) say(note);
 
   const site = siteLine(read, last, git.contains);
   if (site && records.lastDelivery) {

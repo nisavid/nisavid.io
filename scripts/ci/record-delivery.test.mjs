@@ -167,7 +167,7 @@ class World {
           assert.equal(state, colorOf(context, description), description);
           // Only a line that is written again can link to another run.
           assert.ok(
-            target_url === RUN_URL ||
+            target_url.split("#")[0] === RUN_URL ||
               this.statuses
                 .get(lookUp(id))
                 .some(
@@ -653,6 +653,131 @@ test("finds a read from before the last delivery", async () => {
   world.time = 20 * MINUTE;
   await world.run("B");
   assert.equal(world.records.lags.B, "7 min 0 s, ended by a later read");
+});
+
+test("ends a carried lag at the read, not at the late write of its status", async () => {
+  const world = mainOf("A", "B");
+  world.time = 10 * MINUTE;
+  world.serves = "B";
+  world.beforeWrite = () => {
+    world.beforeWrite = () => undefined;
+    world.clock += 2 * MINUTE;
+  };
+  await world.run("B");
+  assert.equal(world.records.lags.B, "10 min 0 s, ended by a run's own check");
+  // The job of A comes last, and knows that read only from the statuses.
+  world.time = 20 * MINUTE;
+  world.jobs = stoppedDeploy;
+  await world.run("A");
+  assert.equal(world.records.lags.A, "10 min 0 s, ended by a run's own check");
+});
+
+test("ends the lag at the read of a job that died before it wrote the lag", async () => {
+  const world = mainOf("A", "B");
+  world.time = 10 * MINUTE;
+  world.serves = "A";
+  world.beforeWrite = () => {
+    world.clock += 2 * MINUTE;
+    world.beforeWrite = () => {
+      throw new Error("the job died");
+    };
+  };
+  await assert.rejects(world.run("A"), /the job died/u);
+  assert.equal(world.records.lines.A, "Delivered: the site serves A");
+  assert.equal(world.records.lags.A, undefined);
+  world.beforeWrite = () => undefined;
+  world.time = 20 * MINUTE;
+  world.jobs = failedBefore;
+  await world.run("B");
+  assert.equal(world.records.lags.A, "10 min 0 s, ended by a run's own check");
+});
+
+for (const [last, line] of [
+  ["A", /own check read commit A$/u],
+  ["error", /no usable reply/u],
+]) {
+  test(`ends the lag where an unconfirmed check first saw the commit, when it ends with ${last}`, async () => {
+    const world = mainOf("A", "B", "C");
+    world.time = 10 * MINUTE;
+    world.serves = "A";
+    world.onFetch = () => {
+      // The first fetch comes before the check, the second after its first read.
+      world.onFetch = () => {
+        world.serves = last;
+      };
+    };
+    await world.run("B");
+    world.onFetch = () => undefined;
+    assert.match(world.records.lines.B, line);
+    world.time = 20 * MINUTE;
+    world.jobs = stoppedDeploy;
+    await world.run("A");
+    assert.equal(world.records.lags.A, undefined);
+    world.time = 30 * MINUTE;
+    world.jobs = finishedDeploy;
+    world.serves = "C";
+    await world.run("C");
+    assert.equal(
+      world.records.lags.A,
+      "10 min 0 s, ended by a run's own check",
+    );
+    assert.equal(
+      world.records.lags.B,
+      "30 min 0 s, ended by a run's own check",
+    );
+  });
+}
+
+test("ends the lag at a read of a check that git then broke", async () => {
+  const world = mainOf("A", "B");
+  world.time = 10 * MINUTE;
+  world.serves = "A";
+  world.breaks = true;
+  await world.run("A");
+  assert.match(world.records.lines.A, /own check could not run$/u);
+  world.breaks = false;
+  world.time = 30 * MINUTE;
+  world.serves = "B";
+  await world.run("B");
+  assert.equal(world.records.lags.A, "10 min 0 s, ended by a run's own check");
+});
+
+test("ends the lag at the run's own read where the commit keeps another line", async () => {
+  const world = mainOf("A", "B");
+  world.time = 10 * MINUTE;
+  world.serves = "A";
+  world.onFetch = () => {
+    // The first fetch comes before the check, the second after its first read.
+    world.onFetch = () => {
+      world.onFetch = () => undefined;
+      world.clock += 2 * MINUTE;
+      const text = `Delivered: the site serves ${B}`;
+      world.write("A", "delivery/change", "success", text, RUN_ACCOUNT);
+    };
+  };
+  await world.run("A");
+  assert.deepEqual(linesOf(world, "A"), ["Delivered: the site serves B"]);
+  assert.equal(world.records.lags.A, "10 min 0 s, ended by a run's own check");
+});
+
+test("names the run's own check where the agent wrote its line and link again", async () => {
+  const world = mainOf("A", "B");
+  world.time = 10 * MINUTE;
+  world.serves = "A";
+  world.beforeWrite = () => {
+    world.beforeWrite = () => {
+      throw new Error("the job died");
+    };
+  };
+  await assert.rejects(world.run("A"), /the job died/u);
+  world.beforeWrite = () => undefined;
+  const [{ description, target_url: url }] = world.statuses.get("A");
+  world.write("A", "delivery/change", "failure", "Not delivered: x", "agent");
+  world.write("A", "delivery/change", "success", description, "agent", url);
+  world.time = 20 * MINUTE;
+  world.jobs = failedBefore;
+  await world.run("B");
+  assert.equal(world.records.lags.A, "10 min 0 s, ended by a run's own check");
 });
 
 test("lists the statuses of a backlog in proportion to its length", async () => {
