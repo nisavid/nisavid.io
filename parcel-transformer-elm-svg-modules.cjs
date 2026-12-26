@@ -21,6 +21,12 @@
  *     later export an object, not a function.  glob 9 and later never sort
  *     their results.
  *
+ *  4. Warned, and left the generated module alone, when a pattern matches no
+ *     SVGs.  glob 8 rejected when it could not read a directory, and wrote an
+ *     empty module when a directory was missing.  glob 9 and later resolve to
+ *     an empty list in both cases, which would silently overwrite a good
+ *     module with an empty one.
+ *
  * TODO: Fix the bug upstream in `svg2elm` and remove this local version.
  *
  * TODO: Alternatively or additionally, reimplement this transformer to adhere
@@ -102,6 +108,16 @@ module.exports = new Transformer({
             stack: globErr.stack,
           },
         });
+      }
+
+      // Keep an existing module as it is when nothing matched, and watch for
+      // SVGs that appear later.
+      if (filePaths.length === 0) {
+        logger.warn({
+          message: `No SVGs match ${inputSvgs}; not writing ${outputModuleName} to ${resolvedModulePath}, so an existing module stays as it is`,
+        });
+        asset.invalidateOnFileCreate({ glob: inputSvgs });
+        return;
       }
 
       logger.verbose({ message: `Found SVGs ${filePaths.join(", ")}` });
