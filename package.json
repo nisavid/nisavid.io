@@ -93,7 +93,6 @@
     "eslint-plugin-markdown": "^5.1.0",
     "eslint-plugin-no-secrets": "^1.1.2",
     "eslint-plugin-prettier": "^5.5.7",
-    "eslint-plugin-tsdoc": "^0.3.0",
     "firebase-tools": "16.0.1",
     "glob": "^15.0.20",
     "globals": "^15.15.0",
