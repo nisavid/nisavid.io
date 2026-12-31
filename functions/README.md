@@ -148,7 +148,7 @@ over availability during contention or an outage.
 
 ## Local verification
 
-Use Node 22, pnpm 9.15.9, and Java 21 or newer for the Firestore emulator. From
+Use Node 22, pnpm 9.15.9, and Java 25 or newer for the Firestore emulator. From
 the repository root:
 
 ```sh
