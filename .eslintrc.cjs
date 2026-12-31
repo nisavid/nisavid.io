@@ -20,11 +20,7 @@ module.exports = {
     ecmaVersion: "latest",
     sourceType: "module",
   },
-  plugins: [
-    "@typescript-eslint/eslint-plugin",
-    "eslint-plugin-tsdoc",
-    "editorconfig",
-  ],
+  plugins: ["@typescript-eslint/eslint-plugin", "editorconfig"],
   rules: {
     "@typescript-eslint/no-explicit-any": "off",
     "@typescript-eslint/no-unused-vars": "off",
@@ -56,7 +52,6 @@ module.exports = {
     "jsdoc/require-property-description": 1,
     "jsdoc/require-returns-type": "off",
     "jsdoc/valid-types": "off",
-    "tsdoc/syntax": "warn",
     "prettier/prettier": "off",
   },
   overrides: [
