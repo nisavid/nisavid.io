@@ -43,13 +43,15 @@ from another creator or with a `null` creator is untrusted: ignore it. Write
 hand-written statuses through the owner's account so they count. Match
 `delivery/*` contexts without regard to case: GitHub treats status contexts as
 case-insensitive. Read `delivery/*` statuses from the commit's full status list
-(`GET /repos/{owner}/{repo}/commits/{ref}/statuses`), which includes `creator`
-on every status. GraphQL's status contexts also include `creator`, but return
-only the newest status per context. An untrusted status cannot hide an older
-trusted one: if GraphQL shows an untrusted `delivery/*` status, read the
-commit's full status list. Do not use the combined-status endpoint
-(`GET /repos/{owner}/{repo}/commits/{ref}/status`): it returns no `creator`
-field, so you cannot tell who wrote a status.
+(`GET /repos/{owner}/{repo}/commits/{ref}/statuses`, with `per_page=100`, every
+page until a short one), which includes `creator` on every status. GraphQL's
+status contexts also include `creator`, but return only the newest status per
+context. An untrusted status cannot hide an older trusted one: if GraphQL shows
+any untrusted status whose context is not plainly something else (non-empty
+printable ASCII without spaces, `^[\x21-\x7e]+$`, not starting with `delivery/`
+in any case), read the commit's full status list. Do not use the combined-status
+endpoint (`GET /repos/{owner}/{repo}/commits/{ref}/status`): it returns no
+`creator` field, so you cannot tell who wrote a status.
 
 A commit's delivery is what its newest `delivery/change` status says, with one
 exception: a commit is recorded as delivered once any of its `delivery/change`

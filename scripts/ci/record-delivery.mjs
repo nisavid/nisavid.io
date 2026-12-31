@@ -31,6 +31,10 @@ const RUN_BOT = "github-actions"; // GraphQL drops the "[bot]" suffix from bot l
 const isDeliveryContext = (context) =>
   typeof context === "string" &&
   context.toLowerCase().startsWith(DELIVERY_PREFIX);
+const plainlyOther = (context) =>
+  typeof context === "string" &&
+  /^[\x21-\x7e]+$/u.test(context) &&
+  !context.toLowerCase().startsWith(DELIVERY_PREFIX);
 const sameContext = (context, wanted) =>
   typeof context === "string" && context.toLowerCase() === wanted;
 
@@ -660,7 +664,7 @@ export function githubClient(env, sleep, request = fetch, now = Date.now) {
      * Find the commits that have delivery records, with one request for every 100 commits.
      * @param {string} head - The head of main.
      * @returns {Promise<Map<string, object[]>>} The newest trusted status of each context, or all
-     * trusted statuses where an untrusted one stands on top, by commit.
+     * trusted statuses where an untrusted one could stand on top, by commit.
      */
     async trackedCommits(head) {
       const query = `query($owner: String!, $name: String!, $head: GitObjectID!, $after: String) {
@@ -679,20 +683,24 @@ export function githubClient(env, sleep, request = fetch, now = Date.now) {
         });
         const { nodes, pageInfo } = reply.data.repository.object.history;
         for (const { oid, status } of nodes) {
-          const delivery = deliveryStatuses(status?.contexts ?? []);
-          if (delivery.length === 0) continue;
-          const contexts = delivery.every(({ creator }) =>
-            isTrusted(creator, "__typename", RUN_BOT),
-          )
-            ? delivery.map(
+          const listed = status?.contexts ?? [];
+          const suspect = listed.some(
+            ({ context, creator }) =>
+              !isTrusted(creator, "__typename", RUN_BOT) &&
+              !plainlyOther(context),
+          );
+          const delivery = deliveryStatuses(listed);
+          if (!suspect && delivery.length === 0) continue;
+          const contexts = suspect
+            ? await trustedStatuses(oid)
+            : delivery.map(
                 ({ context, description, targetUrl, createdAt }) => ({
                   context,
                   description,
                   target_url: targetUrl,
                   created_at: createdAt,
                 }),
-              )
-            : await trustedStatuses(oid);
+              );
           if (contexts.length > 0) tracked.set(oid, contexts);
         }
         if (!pageInfo.hasNextPage) return tracked;

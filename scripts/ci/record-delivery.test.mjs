@@ -1683,7 +1683,11 @@ const liveWorld = (...names) => {
                     nodes: commits.map((commit) => {
                       const newest = new Map();
                       for (const status of stored.get(idOf(commit)) ?? []) {
-                        const key = status.context.toLowerCase();
+                        const key = status.context
+                          .normalize("NFD")
+                          .replace(/\p{Diacritic}/gu, "")
+                          .trim()
+                          .toLowerCase();
                         if (!newest.has(key)) {
                           newest.set(key, status);
                         }
@@ -2592,4 +2596,121 @@ test("counts trusted delivery contexts spelled with other case as the same conte
     raced.summary.filter((text) => text.startsWith("The commit keeps")),
     [`The commit keeps another line: ${FINISHED}`],
   );
+});
+
+test("reads past untrusted non-plain contexts on top of trusted statuses", async () => {
+  for (const untrustedContext of [
+    "délivery/change",
+    "delivery/change ",
+    " delivery/change",
+  ]) {
+    const unsettled = liveWorld("A", "B");
+    unsettled.write("A", "delivery/change", "pending", FINISHED, BOT_CREATOR);
+    unsettled.write(
+      "A",
+      untrustedContext,
+      "failure",
+      "Not delivered: fake",
+      OTHER_CREATOR,
+    );
+    unsettled.serves = "B";
+    await unsettled.run("B");
+    assert.equal(
+      unsettled.named(
+        unsettled.statusesOf("A", "delivery/change")[0].description,
+      ),
+      "Delivered: the site serves B",
+      untrustedContext,
+    );
+    assert.equal(
+      unsettled.statusesOf("A", "delivery/lag").length,
+      1,
+      untrustedContext,
+    );
+
+    const hidden = liveWorld("X", "A", "B");
+    hidden.serves = "X";
+    await hidden.run("X");
+    hidden.time = MINUTE;
+    hidden.serves = "A";
+    await hidden.run("A");
+    hidden.write(
+      "A",
+      untrustedContext,
+      "failure",
+      "Not delivered: fake",
+      OTHER_CREATOR,
+    );
+    hidden.requests = [];
+    hidden.time = 10 * MINUTE;
+    hidden.serves = "X";
+    await hidden.run("B");
+    assert.ok(
+      hidden.requests.includes(`GET /repos/owner/name/commits/${A}/statuses`),
+      untrustedContext,
+    );
+    assert.equal(
+      hidden.named(hidden.statusesOf("A", "delivery/site")[0].description),
+      "Differs: the site serves X, last recorded delivery was A",
+      untrustedContext,
+    );
+  }
+});
+
+test("reads the full list for suspect untrusted contexts, not plain other ones", async () => {
+  const world = liveWorld("U", "T", "F", "A", "B");
+  world.write("U", "ci/build", "success", "passed", OTHER_CREATOR);
+  world.write("T", "ci/build ", "success", "passed", OTHER_CREATOR);
+  world.write(
+    "F",
+    "délivery/change",
+    "success",
+    `Delivered: the site serves ${idOf("F")}`,
+    OTHER_CREATOR,
+  );
+  world.write(
+    "A",
+    "delivery/change",
+    "success",
+    `Delivered: the site serves ${A}`,
+    BOT_CREATOR,
+  );
+  world.write(
+    "A",
+    "delivery/lag",
+    "success",
+    "0 min 0 s, ended by a run's own check",
+    BOT_CREATOR,
+  );
+  world.write("A", "ci/build", "success", "passed", OTHER_CREATOR);
+  world.requests = [];
+  world.jobs = failedBefore;
+  await world.run("B");
+
+  // Plain other untrusted contexts cause no full-list read.
+  assert.ok(
+    !world.requests.includes(
+      `GET /repos/owner/name/commits/${idOf("U")}/statuses`,
+    ),
+  );
+  assert.ok(
+    !world.requests.includes(`GET /repos/owner/name/commits/${A}/statuses`),
+  );
+
+  // Untrusted contexts with trailing spaces or non-ASCII characters trigger a full-list
+  // read, and commits with no trusted delivery statuses stay untracked.
+  for (const name of ["T", "F"]) {
+    const sha = idOf(name);
+    const url = `GET /repos/owner/name/commits/${sha}/statuses`;
+    assert.deepEqual(
+      world.requests.filter((request) => request === url),
+      [url],
+      name,
+    );
+    assert.ok(
+      !world.requests.includes(`GET /repos/owner/name/commits/${sha}/pulls`),
+      name,
+    );
+    assert.equal(world.statusesOf(name, "delivery/lag").length, 0, name);
+  }
 });
