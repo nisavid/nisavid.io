@@ -21,10 +21,22 @@ import {
 
 const SITE = "https://nisavid.io";
 const WORKFLOW = "firebase-deploy.yml";
+const DELIVERY_PREFIX = "delivery/";
 const CHANGE = "delivery/change";
 const LAG = "delivery/lag";
 const SITE_STATUS = "delivery/site";
 const RUN_ACCOUNT = "github-actions[bot]";
+const RUN_BOT = "github-actions"; // GraphQL drops the "[bot]" suffix from bot logins.
+
+const isDeliveryContext = (context) =>
+  typeof context === "string" &&
+  context.toLowerCase().startsWith(DELIVERY_PREFIX);
+const plainlyOther = (context) =>
+  typeof context === "string" &&
+  /^[\x21-\x7e]+$/u.test(context) &&
+  !context.toLowerCase().startsWith(DELIVERY_PREFIX);
+const sameContext = (context, wanted) =>
+  typeof context === "string" && context.toLowerCase() === wanted;
 
 const CHECK_LIMIT = 5 * 60 * 1000;
 const CHECK_INTERVAL = 10 * 1000;
@@ -149,13 +161,15 @@ class Records {
    */
   of(sha) {
     const statuses = this.#statuses.get(sha) ?? [];
-    const changes = statuses.filter(({ context }) => context === CHANGE);
+    const changes = statuses.filter(({ context }) =>
+      sameContext(context, CHANGE),
+    );
     if (changes.length === 0) return undefined;
     const deliveries = changes.filter(
       ({ description }) => parseLine(description).delivered,
     );
     const newest = deliveries[0] ?? changes[0];
-    const lag = statuses.find(({ context }) => context === LAG);
+    const lag = statuses.find(({ context }) => sameContext(context, LAG));
     return {
       ...parseLine(newest.description),
       line: newest.description,
@@ -174,8 +188,10 @@ class Records {
    * @returns {boolean} True if the commit needs no further look.
    */
   isClosed(sha) {
-    const { lag, delivered } = this.of(sha);
-    return lag !== undefined && (delivered || lag.includes("carried"));
+    const { lag, delivered, buried } = this.of(sha);
+    return (
+      lag !== undefined && !buried && (delivered || lag.includes("carried"))
+    );
   }
 
   // The commits that have a record line, oldest first.
@@ -287,7 +303,7 @@ class Records {
       url === link && description === line.description;
     const changes = this.#statuses
       .get(sha)
-      .filter(({ context }) => context === CHANGE);
+      .filter(({ context }) => sameContext(context, CHANGE));
     const landed = changes.find((status) => !isOwn(status));
     if (!keepsLine(landed?.description, outcome)) return true;
     if (landed.id > own.id) {
@@ -529,6 +545,8 @@ function limitedFor(status, headers, text, time) {
  * @returns {object} The operations that {@link recordRun} needs.
  */
 export function githubClient(env, sleep, request = fetch, now = Date.now) {
+  const [owner, name] = env.GITHUB_REPOSITORY.split("/");
+  const ownerLogin = owner.toLowerCase();
   const repository = `${env.GITHUB_API_URL}/repos/${env.GITHUB_REPOSITORY}`;
 
   let limitWait = LIMIT_WAIT;
@@ -584,10 +602,23 @@ export function githubClient(env, sleep, request = fetch, now = Date.now) {
     }
   };
 
+  const isTrusted = (creator, kind, bot) => {
+    if (typeof creator?.login !== "string") return false;
+    if (creator[kind] === "Bot") return creator.login === bot;
+    return (
+      creator[kind] === "User" &&
+      ownerLogin !== "" &&
+      creator.login.toLowerCase() === ownerLogin
+    );
+  };
   const deliveryStatuses = (statuses) =>
     statuses
-      .filter(({ context }) => context.startsWith("delivery/"))
+      .filter(({ context }) => isDeliveryContext(context))
       .map((status) => ({ ...status, description: status.description ?? "" }));
+  const trustedStatuses = async (sha) =>
+    deliveryStatuses(
+      await pages(`${repository}/commits/${sha}/statuses?`),
+    ).filter(({ creator }) => isTrusted(creator, "type", RUN_ACCOUNT));
 
   return {
     // The run's validation and deploy jobs, once both have ended.
@@ -622,9 +653,8 @@ export function githubClient(env, sleep, request = fetch, now = Date.now) {
       }
     },
 
-    // All delivery statuses of a commit.
-    statuses: async (sha) =>
-      deliveryStatuses(await pages(`${repository}/commits/${sha}/statuses?`)),
+    // All trusted delivery statuses of a commit.
+    statuses: trustedStatuses,
 
     // The new status.
     createStatus: (sha, status) =>
@@ -633,18 +663,18 @@ export function githubClient(env, sleep, request = fetch, now = Date.now) {
     /**
      * Find the commits that have delivery records, with one request for every 100 commits.
      * @param {string} head - The head of main.
-     * @returns {Promise<Map<string, object[]>>} The newest status of each context, by commit.
+     * @returns {Promise<Map<string, object[]>>} The newest trusted status of each context, or all
+     * trusted statuses where an untrusted one could stand on top, by commit.
      */
     async trackedCommits(head) {
       const query = `query($owner: String!, $name: String!, $head: GitObjectID!, $after: String) {
         repository(owner: $owner, name: $name) { object(oid: $head) { ... on Commit {
           history(first: 100, after: $after) {
             pageInfo { hasNextPage endCursor }
-            nodes { oid status { contexts { context description targetUrl createdAt } } }
+            nodes { oid status { contexts { context description targetUrl createdAt creator { __typename login } } } }
           }
         } } }
       }`;
-      const [owner, name] = env.GITHUB_REPOSITORY.split("/");
       const tracked = new Map();
       for (let after = null; ;) {
         const reply = await json(env.GITHUB_GRAPHQL_URL, {
@@ -653,13 +683,24 @@ export function githubClient(env, sleep, request = fetch, now = Date.now) {
         });
         const { nodes, pageInfo } = reply.data.repository.object.history;
         for (const { oid, status } of nodes) {
-          const contexts = deliveryStatuses(status?.contexts ?? []).map(
-            ({ targetUrl, createdAt, ...rest }) => ({
-              ...rest,
-              target_url: targetUrl,
-              created_at: createdAt,
-            }),
+          const listed = status?.contexts ?? [];
+          const suspect = listed.some(
+            ({ context, creator }) =>
+              !isTrusted(creator, "__typename", RUN_BOT) &&
+              !plainlyOther(context),
           );
+          const delivery = deliveryStatuses(listed);
+          if (!suspect && delivery.length === 0) continue;
+          const contexts = suspect
+            ? await trustedStatuses(oid)
+            : delivery.map(
+                ({ context, description, targetUrl, createdAt }) => ({
+                  context,
+                  description,
+                  target_url: targetUrl,
+                  created_at: createdAt,
+                }),
+              );
           if (contexts.length > 0) tracked.set(oid, contexts);
         }
         if (!pageInfo.hasNextPage) return tracked;
