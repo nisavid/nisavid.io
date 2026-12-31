@@ -1,12 +1,14 @@
-import { lstatSync, readdirSync } from "node:fs";
+import { lstatSync, readdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 /**
  * Refuse a built site that holds something Hosting should not publish.
  * A symbolic link is refused anywhere, because the upload follows it, even out
  * of the folder. A hidden file or folder is refused too, except the folder
- * `.well-known` at the top of the site.
+ * `.well-known` at the top of the site. So is anything that is neither a file
+ * nor a folder.
+ * This guards against accidents, not against hostile code in the build.
  * @param {string} dist - The build output directory.
  */
 export function checkHostingDir(dist) {
@@ -30,14 +32,20 @@ export function checkHostingDir(dist) {
         throw new Error(`The built site holds a hidden path: ${named}`);
       }
       if (entry.isDirectory()) visit(path);
+      else if (!entry.isFile()) {
+        throw new Error(
+          `The built site holds something that is not a file or folder: ${named}`,
+        );
+      }
     }
   };
   visit("");
 }
 
+// Real paths, so that running this through a link still checks the site.
 if (
   process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
+  realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
 ) {
   checkHostingDir(fileURLToPath(new URL("../../dist", import.meta.url)));
 }

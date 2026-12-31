@@ -188,10 +188,11 @@ jobs:
           service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
       - name: Deploy Hosting and Functions
         if: steps.current-main.outputs.deploy == 'true'
-        # Either variable can put credentials into a failed sign-in's output.
+        # These variables can make the tools print credentials.
         env:
           DEBUG: ""
           GOOGLE_SDK_NODE_LOGGING: ""
+          NODE_DEBUG: ""
         run:
           pnpm exec firebase deploy --project xenon-sentry-395319 --only
           hosting,functions --non-interactive

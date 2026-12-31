@@ -9,6 +9,7 @@
     "cleanUrls": true,
     "trailingSlash": false,
     "public": "dist",
+    "predeploy": ["node scripts/ci/check-hosting-dir.mjs"],
     "ignore": [
       "firebase.json",
       "**/.*",

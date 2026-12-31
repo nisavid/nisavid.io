@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -11,6 +13,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { checkHostingDir } from "./check-hosting-dir.mjs";
 
@@ -96,6 +99,50 @@ test("refuses a site folder that is a link or is missing", (t) => {
   assert.throws(() => checkHostingDir(join(root, "missing")), /ENOENT/u);
 });
 
+test("refuses anything that is neither a file nor a folder", (t) => {
+  const { dist } = site(t, ["index.html"]);
+  execFileSync("mkfifo", [join(dist, "pipe")]);
+  assert.throws(() => checkHostingDir(dist), {
+    message:
+      'The built site holds something that is not a file or folder: "pipe"',
+  });
+});
+
+test("run as a command, checks the site, also through a linked path", (t) => {
+  for (const [files, status] of [
+    [["index.html"], 0],
+    [["index.html", ".env"], 1],
+  ]) {
+    const { root } = site(t, files);
+    const script = join("scripts", "ci", "check-hosting-dir.mjs");
+    mkdirSync(dirname(join(root, script)), { recursive: true });
+    copyFileSync(
+      new URL("check-hosting-dir.mjs", import.meta.url),
+      join(root, script),
+    );
+    const linked = `${root}-linked`;
+    symlinkSync(root, linked);
+    t.after(() => rmSync(linked, { force: true }));
+    for (const from of [root, linked]) {
+      const result = spawnSync(process.execPath, [join(from, script)], {
+        encoding: "utf8",
+      });
+      assert.equal(result.status, status, `${from}: ${result.stderr}`);
+    }
+  }
+});
+
+test("static/ holds nothing the check would refuse", () => {
+  // The build copies static/ into the site and follows links as it does.
+  checkHostingDir(fileURLToPath(new URL("../../static", import.meta.url)));
+});
+
+test("a Hosting deploy runs the check itself", () => {
+  assert.deepEqual(hosting.predeploy, [
+    "node scripts/ci/check-hosting-dir.mjs",
+  ]);
+});
+
 test("Hosting leaves out hidden files and folders but keeps .well-known", (t) => {
   const { dist } = site(t, [
     "index.html",
@@ -124,6 +171,11 @@ test("the deploy job checks the site before it signs in", () => {
   const check = deploy.indexOf("node scripts/ci/check-hosting-dir.mjs");
   assert.ok(check > 0);
   assert.ok(check < deploy.indexOf("google-github-actions/auth@"));
-  assert.match(deploy, /\n {10}DEBUG: ""\n/u);
-  assert.match(deploy, /\n {10}GOOGLE_SDK_NODE_LOGGING: ""\n/u);
+  const [step] = deploy
+    .slice(deploy.indexOf("- name: Deploy Hosting and Functions\n"))
+    .split("\n      - name: ");
+  assert.match(step, /firebase deploy/u);
+  for (const name of ["DEBUG", "GOOGLE_SDK_NODE_LOGGING", "NODE_DEBUG"]) {
+    assert.match(step, new RegExp(`\\n {10}${name}: ""\\n`, "u"));
+  }
 });
