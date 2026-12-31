@@ -1493,22 +1493,26 @@ test("waits as GitHub asks when a rate limit is reached", async () => {
 
 test("reads every page, and only the delivery statuses", async () => {
   const at = "2026-12-26T12:00:00Z";
-  const status = (context, description) => ({
+  const status = (context, description, creator) => ({
     context,
     description,
     target_url: RUN_URL,
     created_at: at,
+    ...(creator ? { creator } : {}),
   });
   const node = (context, description) => ({
     context,
     description,
     targetUrl: RUN_URL,
     createdAt: at,
+    creator: { __typename: "Bot", login: "github-actions" },
   });
-  const first = Array.from({ length: 100 }, () => status("other", null));
+  const first = Array.from({ length: 100 }, () =>
+    status("other", null, BOT_CREATOR),
+  );
   const { client } = clientFor((path, page, body) => {
     if (path !== "/graphql") {
-      return page === 1 ? first : [status("delivery/lag", null)];
+      return page === 1 ? first : [status("delivery/lag", null, BOT_CREATOR)];
     }
     // Without the links, a settled line would link to the run that settles it.
     assert.match(body.query, /\btargetUrl\b/u);
@@ -1538,7 +1542,9 @@ test("reads every page, and only the delivery statuses", async () => {
       },
     };
   });
-  assert.deepEqual(await client.statuses(A), [status("delivery/lag", "")]);
+  assert.deepEqual(await client.statuses(A), [
+    status("delivery/lag", "", BOT_CREATOR),
+  ]);
   assert.deepEqual(
     [...(await client.trackedCommits(B))],
     [[A, [status("delivery/change", "Delivered: x")]]],
@@ -1600,4 +1606,655 @@ test("starts a lag at the merge, or at the push of a commit without one", async 
     );
   }
   assert.equal(await landed([]), undefined);
+});
+
+const BOT_CREATOR = { login: RUN_ACCOUNT, type: "Bot" };
+const OWNER_CREATOR = { login: "owner", type: "User" };
+const OTHER_CREATOR = { login: "other-app[bot]", type: "Bot" };
+
+const graphqlCreator = (creator) =>
+  creator
+    ? {
+        __typename: creator.type,
+        login:
+          creator.type === "Bot"
+            ? creator.login.replace(/\[bot\]$/u, "")
+            : creator.login,
+      }
+    : null;
+
+// Run recordRun through the real githubClient against in-memory REST and GraphQL replies.
+const liveWorld = (...names) => {
+  const byId = new Map(names.map((name) => [idOf(name), name]));
+  const stored = new Map();
+  let nextId = 1;
+  const world = {
+    time: 0,
+    main: [...names],
+    landed: Object.fromEntries(names.map((name) => [name, 0])),
+    jobs: finishedDeploy,
+    serves: "home page",
+    requests: [],
+    summary: [],
+    write(name, context, state, description, creator, target_url = RUN_URL) {
+      const status = {
+        id: nextId++,
+        context,
+        state,
+        description,
+        target_url,
+        created_at: new Date(world.time).toISOString(),
+        creator,
+      };
+      const sha = idOf(name);
+      stored.set(sha, [status, ...(stored.get(sha) ?? [])]);
+      return status;
+    },
+    statusesOf(name, context) {
+      return (stored.get(idOf(name)) ?? []).filter(
+        (status) => status.context === context,
+      );
+    },
+    named(text) {
+      return text.replace(/[0-9a-f]{40}/gu, (id) => byId.get(id) ?? id);
+    },
+    async run(name, runUrl = RUN_URL) {
+      world.summary = [];
+      let clock = world.time;
+      const { client, requests } = clientFor((path, page, body) => {
+        if (path === "/actions/runs/7/jobs") {
+          return { jobs: [world.jobs.validate, world.jobs.deploy] };
+        }
+        if (path.endsWith("/logs")) return 410;
+        if (path === "/graphql") {
+          const selectsCreator =
+            /creator\s*\{[^}]*\b__typename\b[^}]*\blogin\b|creator\s*\{[^}]*\blogin\b[^}]*\b__typename\b/u.test(
+              body.query,
+            );
+          const headIndex = world.main.indexOf(byId.get(body.variables.head));
+          const commits = world.main.slice(0, headIndex + 1).toReversed();
+          return {
+            data: {
+              repository: {
+                object: {
+                  history: {
+                    pageInfo: { hasNextPage: false, endCursor: null },
+                    nodes: commits.map((commit) => {
+                      const newest = new Map();
+                      for (const status of stored.get(idOf(commit)) ?? []) {
+                        if (!newest.has(status.context)) {
+                          newest.set(status.context, status);
+                        }
+                      }
+                      const contexts = [...newest.values()].map((status) => ({
+                        context: status.context,
+                        description: status.description,
+                        targetUrl: status.target_url,
+                        createdAt: status.created_at,
+                        ...(selectsCreator
+                          ? { creator: graphqlCreator(status.creator) }
+                          : {}),
+                      }));
+                      return {
+                        oid: idOf(commit),
+                        status: contexts.length > 0 ? { contexts } : null,
+                      };
+                    }),
+                  },
+                },
+              },
+            },
+          };
+        }
+        let match;
+        if ((match = /^\/commits\/([0-9a-f]{40})\/statuses$/u.exec(path))) {
+          return page === 1 ? (stored.get(match[1]) ?? []) : [];
+        }
+        if ((match = /^\/statuses\/([0-9a-f]{40})$/u.exec(path))) {
+          const status = {
+            id: nextId++,
+            ...body,
+            created_at: new Date(clock).toISOString(),
+            creator: BOT_CREATOR,
+          };
+          stored.set(match[1], [status, ...(stored.get(match[1]) ?? [])]);
+          return status;
+        }
+        if ((match = /^\/commits\/([0-9a-f]{40})\/pulls$/u.exec(path))) {
+          const at = world.landed[byId.get(match[1])];
+          return at === undefined
+            ? []
+            : [
+                {
+                  merged_at: new Date(at).toISOString(),
+                  merge_commit_sha: match[1],
+                  base: { ref: "main" },
+                },
+              ];
+        }
+        throw new Error(`unexpected path: ${path}`);
+      });
+      await recordRun({
+        sha: idOf(name),
+        runUrl,
+        github: client,
+        git: {
+          fetchMain: () => true,
+          knows: (id) => byId.has(id),
+          contains: (later, earlier) => {
+            const after = world.main.indexOf(byId.get(later));
+            const before = world.main.indexOf(byId.get(earlier));
+            return after >= 0 && before >= 0 && after >= before;
+          },
+          main: () => world.main.map(idOf),
+        },
+        get: async (url) =>
+          Buffer.from(
+            new URL(url).pathname === "/revision.txt" &&
+              world.serves !== "home page"
+              ? idOf(world.serves)
+              : HOME,
+          ),
+        now: () => clock,
+        sleep: async (ms) => {
+          clock += ms;
+        },
+        say: (text) => world.summary.push(world.named(text)),
+      });
+      world.requests.push(...requests);
+    },
+  };
+  return world;
+};
+
+test("accepts delivery statuses only from the workflow bot and the owner", async () => {
+  const at = "2026-12-26T12:00:00Z";
+  const restStatus = (id, context, description, creator) => ({
+    id,
+    context,
+    description,
+    target_url: RUN_URL,
+    created_at: at,
+    creator,
+  });
+  const restList = [
+    restStatus(12, "delivery/change", "from bot", BOT_CREATOR),
+    restStatus(11, "delivery/change", "from owner", OWNER_CREATOR),
+    restStatus(10, "delivery/change", "from owner caps", {
+      login: "Owner",
+      type: "User",
+    }),
+    restStatus(9, "delivery/change", "null creator", null),
+    restStatus(8, "delivery/change", "user named bot", {
+      login: "github-actions",
+      type: "User",
+    }),
+    restStatus(7, "delivery/change", "user with bot suffix", {
+      login: RUN_ACCOUNT,
+      type: "User",
+    }),
+    restStatus(6, "delivery/change", "bot without suffix", {
+      login: "github-actions",
+      type: "Bot",
+    }),
+    restStatus(5, "delivery/change", "bot named owner", {
+      login: "owner",
+      type: "Bot",
+    }),
+    restStatus(4, "delivery/change", "bot named owner suffix", {
+      login: "owner[bot]",
+      type: "Bot",
+    }),
+    restStatus(3, "delivery/change", "org named owner", {
+      login: "owner",
+      type: "Organization",
+    }),
+    restStatus(2, "delivery/change", "other bot", OTHER_CREATOR),
+    restStatus(1, "delivery/change", "other user", {
+      login: "other",
+      type: "User",
+    }),
+  ];
+  const { client: restClient } = clientFor(() => restList);
+  assert.deepEqual(
+    (await restClient.statuses(A)).map(({ description }) => description),
+    ["from bot", "from owner", "from owner caps"],
+  );
+
+  const commits = Array.from({ length: 8 }, (_, index) => idOf(`G${index}`));
+  const gqlNode = (context, description, creator) => ({
+    context,
+    description,
+    targetUrl: RUN_URL,
+    createdAt: at,
+    creator,
+  });
+  const restByCommit = new Map([
+    [
+      commits[2],
+      [
+        restStatus(1, "delivery/change", "user named bot", {
+          login: "github-actions",
+          type: "User",
+        }),
+      ],
+    ],
+    [
+      commits[3],
+      [
+        restStatus(2, "delivery/change", "bot named owner", {
+          login: "owner",
+          type: "Bot",
+        }),
+      ],
+    ],
+    [
+      commits[4],
+      [
+        restStatus(4, "delivery/change", "null on top", null),
+        restStatus(3, "delivery/change", "older owner line", OWNER_CREATOR),
+      ],
+    ],
+    [
+      commits[5],
+      [
+        restStatus(6, "delivery/change", "untrusted on top", OTHER_CREATOR),
+        restStatus(5, "delivery/change", "older bot line", BOT_CREATOR),
+      ],
+    ],
+    [
+      commits[6],
+      [
+        restStatus(9, "delivery/lag", "untrusted lag", OTHER_CREATOR),
+        restStatus(8, "delivery/lag", "trusted lag", BOT_CREATOR),
+        restStatus(7, "delivery/change", "trusted change", BOT_CREATOR),
+      ],
+    ],
+    [
+      commits[7],
+      [
+        restStatus(10, "delivery/change", "wrong gql bot login", {
+          login: "github-actions",
+          type: "Bot",
+        }),
+      ],
+    ],
+  ]);
+  const { client: gqlClient, requests } = clientFor((path, page, body) => {
+    if (path === "/graphql") {
+      assert.match(body.query, /\bcreator\s*\{/u);
+      assert.match(body.query, /\b__typename\b/u);
+      assert.match(body.query, /\blogin\b/u);
+      return {
+        data: {
+          repository: {
+            object: {
+              history: {
+                pageInfo: { hasNextPage: false, endCursor: null },
+                nodes: [
+                  {
+                    oid: commits[0],
+                    status: {
+                      contexts: [
+                        gqlNode("ci/other", "x", {
+                          __typename: "Bot",
+                          login: "other-app",
+                        }),
+                        gqlNode("delivery/change", "bot line", {
+                          __typename: "Bot",
+                          login: "github-actions",
+                        }),
+                      ],
+                    },
+                  },
+                  {
+                    oid: commits[1],
+                    status: {
+                      contexts: [
+                        gqlNode("delivery/change", "owner line", {
+                          __typename: "User",
+                          login: "Owner",
+                        }),
+                      ],
+                    },
+                  },
+                  {
+                    oid: commits[2],
+                    status: {
+                      contexts: [
+                        gqlNode("delivery/change", "user named bot", {
+                          __typename: "User",
+                          login: "github-actions",
+                        }),
+                      ],
+                    },
+                  },
+                  {
+                    oid: commits[3],
+                    status: {
+                      contexts: [
+                        gqlNode("delivery/change", "bot named owner", {
+                          __typename: "Bot",
+                          login: "owner",
+                        }),
+                      ],
+                    },
+                  },
+                  {
+                    oid: commits[4],
+                    status: {
+                      contexts: [
+                        gqlNode("delivery/change", "null on top", null),
+                      ],
+                    },
+                  },
+                  {
+                    oid: commits[5],
+                    status: {
+                      contexts: [
+                        gqlNode("delivery/change", "untrusted on top", {
+                          __typename: "Bot",
+                          login: "other-app",
+                        }),
+                      ],
+                    },
+                  },
+                  {
+                    oid: commits[6],
+                    status: {
+                      contexts: [
+                        gqlNode("delivery/change", "trusted change", {
+                          __typename: "Bot",
+                          login: "github-actions",
+                        }),
+                        gqlNode("delivery/lag", "untrusted lag", {
+                          __typename: "Bot",
+                          login: "other-app",
+                        }),
+                      ],
+                    },
+                  },
+                  {
+                    oid: commits[7],
+                    status: {
+                      contexts: [
+                        gqlNode("delivery/change", "wrong gql bot login", {
+                          __typename: "Bot",
+                          login: RUN_ACCOUNT,
+                        }),
+                      ],
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        },
+      };
+    }
+    const sha = /^\/commits\/([0-9a-f]{40})\/statuses$/u.exec(path)[1];
+    return restByCommit.get(sha) ?? [];
+  });
+
+  const tracked = await gqlClient.trackedCommits(commits[0]);
+  assert.deepEqual(
+    [...tracked.entries()].map(([oid, statuses]) => [
+      oid,
+      statuses.map(({ context, description }) => `${context}:${description}`),
+    ]),
+    [
+      [commits[0], ["delivery/change:bot line"]],
+      [commits[1], ["delivery/change:owner line"]],
+      [commits[4], ["delivery/change:older owner line"]],
+      [commits[5], ["delivery/change:older bot line"]],
+      [
+        commits[6],
+        ["delivery/lag:trusted lag", "delivery/change:trusted change"],
+      ],
+    ],
+  );
+  // Only commits with an untrusted delivery/* status on top need a REST listing.
+  assert.deepEqual(requests, [
+    "POST /graphql",
+    ...commits
+      .slice(2)
+      .map((oid) => `GET /repos/owner/name/commits/${oid}/statuses`),
+  ]);
+});
+
+test("ignores a planted Delivered line", async () => {
+  const world = liveWorld("A", "B");
+  world.write("A", "delivery/change", "pending", STOPPED, BOT_CREATOR);
+  world.write(
+    "B",
+    "delivery/change",
+    "success",
+    `Delivered: the site serves ${B}`,
+    OTHER_CREATOR,
+  );
+  world.write(
+    "B",
+    "delivery/change",
+    "success",
+    `Delivered: the site serves ${B}`,
+    { login: "github-actions", type: "User" },
+  );
+  world.jobs = failedBefore;
+  await world.run("B");
+  assert.match(
+    world.statusesOf("B", "delivery/change")[0].description,
+    /^Not delivered: failed at Install/u,
+  );
+  assert.deepEqual(
+    world.summary.filter((text) => text.startsWith("The commit keeps")),
+    [],
+  );
+  assert.deepEqual(
+    world
+      .statusesOf("A", "delivery/change")
+      .map(({ description }) => description),
+    [STOPPED],
+  );
+  assert.deepEqual(world.statusesOf("A", "delivery/lag"), []);
+  assert.deepEqual(world.statusesOf("B", "delivery/lag"), []);
+  assert.deepEqual(world.statusesOf("B", "delivery/site"), []);
+
+  // A planted Delivered line on a later commit also cannot settle an earlier one via GraphQL.
+  const carried = liveWorld("A", "B");
+  carried.write(
+    "B",
+    "delivery/change",
+    "success",
+    `Delivered: the site serves ${B}`,
+    OTHER_CREATOR,
+  );
+  carried.jobs = stoppedDeploy;
+  await carried.run("A");
+  assert.match(
+    carried.statusesOf("A", "delivery/change")[0].description,
+    /^Uncertain:/u,
+  );
+  assert.deepEqual(carried.statusesOf("A", "delivery/lag"), []);
+});
+
+test("ignores a planted read time", async () => {
+  for (const plantLag of [false, true]) {
+    const world = liveWorld("X", "A", "B");
+    world.serves = "X";
+    await world.run("X");
+    Object.assign(world.landed, { A: 5 * MINUTE, B: 5 * MINUTE });
+    world.time = 5 * MINUTE;
+    world.jobs = stoppedDeploy;
+    await world.run("A");
+
+    // An untrusted creator plants an early read time (and optionally a fake lag).
+    world.time = 6 * MINUTE;
+    world.write(
+      "X",
+      "delivery/site",
+      "success",
+      `the site serves ${A}`,
+      OTHER_CREATOR,
+    );
+    world.write(
+      "A",
+      "delivery/change",
+      "pending",
+      STOPPED,
+      OTHER_CREATOR,
+      `${RUN_URL}#saw=${A}@${new Date(6 * MINUTE).toISOString()}`,
+    );
+    if (plantLag) {
+      world.write(
+        "A",
+        "delivery/lag",
+        "success",
+        "1 min 0 s, ended by a later read",
+        OTHER_CREATOR,
+      );
+    }
+
+    world.time = 20 * MINUTE;
+    world.jobs = finishedDeploy;
+    world.serves = "B";
+    await world.run("B");
+    assert.equal(
+      world.named(world.statusesOf("A", "delivery/change")[0].description),
+      "Delivered: the site serves B",
+    );
+    const trustedLags = world
+      .statusesOf("A", "delivery/lag")
+      .filter(({ creator }) => creator.login === RUN_ACCOUNT);
+    assert.deepEqual(
+      trustedLags.map(({ description }) => description),
+      ["15 min 0 s, ended by a run's own check"],
+    );
+  }
+});
+
+test("reads past an untrusted status on top of a trusted one", async () => {
+  // Commit A has only a single delivery/* context; an untrusted status on top must not hide it.
+  const world = liveWorld("A", "B");
+  world.write("A", "delivery/change", "pending", FINISHED, BOT_CREATOR);
+  world.write(
+    "A",
+    "delivery/change",
+    "failure",
+    "Not delivered: fake",
+    OTHER_CREATOR,
+  );
+  world.serves = "B";
+  await world.run("B");
+  assert.equal(
+    world.named(world.statusesOf("A", "delivery/change")[0].description),
+    "Delivered: the site serves B",
+  );
+  assert.equal(world.statusesOf("A", "delivery/lag").length, 1);
+
+  // A closed delivered commit hidden by an untrusted status is still the last recorded delivery.
+  const hidden = liveWorld("X", "A", "B");
+  hidden.serves = "X";
+  await hidden.run("X");
+  hidden.time = MINUTE;
+  hidden.serves = "A";
+  await hidden.run("A");
+  hidden.write(
+    "A",
+    "delivery/change",
+    "failure",
+    "Not delivered: fake",
+    OTHER_CREATOR,
+  );
+  hidden.time = 10 * MINUTE;
+  hidden.serves = "X";
+  await hidden.run("B");
+  assert.equal(
+    hidden.named(hidden.statusesOf("A", "delivery/site")[0].description),
+    "Differs: the site serves X, last recorded delivery was A",
+  );
+
+  // A trusted Delivered line buried by another trusted line is still repaired under an untrusted one.
+  const buried = liveWorld("A", "B");
+  buried.serves = "A";
+  await buried.run("A");
+  buried.write(
+    "A",
+    "delivery/change",
+    "failure",
+    "Not delivered: x",
+    OWNER_CREATOR,
+  );
+  buried.write(
+    "A",
+    "delivery/change",
+    "failure",
+    "Not delivered: fake",
+    OTHER_CREATOR,
+  );
+  buried.jobs = failedBefore;
+  await buried.run("B");
+  assert.equal(
+    buried.named(buried.statusesOf("A", "delivery/change")[0].description),
+    "Delivered: the site serves A",
+  );
+});
+
+test("counts delivery statuses written by hand through the owner's account", async () => {
+  const world = liveWorld("X", "A", "B", "C");
+  world.write(
+    "X",
+    "delivery/change",
+    "success",
+    `Delivered: the site serves ${X}`,
+    OWNER_CREATOR,
+  );
+  world.write(
+    "X",
+    "delivery/lag",
+    "success",
+    "0 min 0 s, ended by a later read",
+    OWNER_CREATOR,
+  );
+  Object.assign(world.landed, {
+    A: 5 * MINUTE,
+    B: 5 * MINUTE,
+    C: 5 * MINUTE,
+  });
+  world.time = 5 * MINUTE;
+  world.jobs = stoppedDeploy;
+  await world.run("A");
+
+  // The owner records a read of A on X, and later a hand-written delivery of B.
+  world.time = 7 * MINUTE;
+  world.write(
+    "X",
+    "delivery/site",
+    "success",
+    `the site serves ${A}`,
+    OWNER_CREATOR,
+  );
+  world.time = 10 * MINUTE;
+  world.write(
+    "B",
+    "delivery/change",
+    "success",
+    `Delivered: the site serves ${B}`,
+    OWNER_CREATOR,
+  );
+
+  world.time = 20 * MINUTE;
+  world.jobs = failedBefore;
+  await world.run("C");
+  assert.equal(
+    world.named(world.statusesOf("A", "delivery/change")[0].description),
+    "Delivered: the site serves B",
+  );
+  assert.equal(
+    world.statusesOf("A", "delivery/lag")[0].description,
+    "2 min 0 s, ended by a later read",
+  );
+  assert.equal(
+    world.statusesOf("B", "delivery/lag")[0].description,
+    "5 min 0 s, ended by a later read",
+  );
 });

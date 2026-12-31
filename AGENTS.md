@@ -33,6 +33,23 @@ below, switches deploys back on when asked, and sets the delivery lag tolerance
 from the recorded lags. It tells Ivan the tolerance, and he can change it at any
 time.
 
+Only `delivery/*` statuses from two creators count, both for the workflow's
+"Record delivery" job and for agents reading records. One is the workflow bot,
+never a `User` account: `login` `"github-actions[bot]"` with `type` `"Bot"` in
+REST, or `login` `"github-actions"` with `__typename` `"Bot"` in GraphQL. The
+other is the repository owner's account: `login` `"nisavid"` with `type`
+`"User"` in REST or `__typename` `"User"` in GraphQL. Any `delivery/*` status
+from another creator or with a `null` creator is untrusted: ignore it. Write
+hand-written statuses through the owner's account so they count. Read
+`delivery/*` statuses from the commit's full status list
+(`GET /repos/{owner}/{repo}/commits/{ref}/statuses`), which includes `creator`
+on every status. GraphQL's status contexts also include `creator`, but return
+only the newest status per context. An untrusted status cannot hide an older
+trusted one: if GraphQL shows an untrusted `delivery/*` status, read the
+commit's full status list. Do not use the combined-status endpoint
+(`GET /repos/{owner}/{repo}/commits/{ref}/status`): it returns no `creator`
+field, so you cannot tell who wrote a status.
+
 A commit's delivery is what its newest `delivery/change` status says, with one
 exception: a commit is recorded as delivered once any of its `delivery/change`
 statuses is a Delivered line, even if a newer one says something else. The color
