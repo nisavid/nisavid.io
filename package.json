@@ -123,7 +123,8 @@
       "eslint-plugin-json-schema-validator>minimatch": "^11.0.1",
       "postcss-selector-parser@<6.1.5": "^6.1.5",
       "undici@<6.29.1": "^6.29.1",
-      "uuid@<11.1.1": "^11.1.1"
+      "uuid@<11.1.1": "^11.1.1",
+      "node-elm-compiler>cross-spawn": "^6.0.8"
     },
     "peerDependencyRules": {
       "allowedVersions": {
