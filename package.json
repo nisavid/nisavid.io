@@ -96,7 +96,7 @@
     "eslint-plugin-prettier": "^5.5.7",
     "eslint-plugin-tsdoc": "^0.3.0",
     "firebase-tools": "16.0.1",
-    "glob": "^14.0.6",
+    "glob": "^15.0.20",
     "globals": "^15.15.0",
     "husky": "^9.1.7",
     "lint-staged": "^15.5.2",
@@ -119,8 +119,11 @@
   "pnpm": {
     "overrides": {
       "@grpc/grpc-js@<1.13.6": "^1.13.6",
+      "archiver-utils>glob": "^15.0.20",
       "editorconfig>minimatch": "^11.0.1",
       "eslint-plugin-json-schema-validator>minimatch": "^11.0.1",
+      "exegesis>glob": "^15.0.20",
+      "firebase-tools>glob": "^15.0.20",
       "postcss-selector-parser@<6.1.5": "^6.1.5",
       "undici@<6.29.1": "^6.29.1",
       "uuid@<11.1.1": "^11.1.1",
