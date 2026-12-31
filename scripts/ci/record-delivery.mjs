@@ -21,11 +21,18 @@ import {
 
 const SITE = "https://nisavid.io";
 const WORKFLOW = "firebase-deploy.yml";
+const DELIVERY_PREFIX = "delivery/";
 const CHANGE = "delivery/change";
 const LAG = "delivery/lag";
 const SITE_STATUS = "delivery/site";
 const RUN_ACCOUNT = "github-actions[bot]";
 const RUN_BOT = "github-actions"; // GraphQL drops the "[bot]" suffix from bot logins.
+
+const isDeliveryContext = (context) =>
+  typeof context === "string" &&
+  context.toLowerCase().startsWith(DELIVERY_PREFIX);
+const sameContext = (context, wanted) =>
+  typeof context === "string" && context.toLowerCase() === wanted;
 
 const CHECK_LIMIT = 5 * 60 * 1000;
 const CHECK_INTERVAL = 10 * 1000;
@@ -150,13 +157,15 @@ class Records {
    */
   of(sha) {
     const statuses = this.#statuses.get(sha) ?? [];
-    const changes = statuses.filter(({ context }) => context === CHANGE);
+    const changes = statuses.filter(({ context }) =>
+      sameContext(context, CHANGE),
+    );
     if (changes.length === 0) return undefined;
     const deliveries = changes.filter(
       ({ description }) => parseLine(description).delivered,
     );
     const newest = deliveries[0] ?? changes[0];
-    const lag = statuses.find(({ context }) => context === LAG);
+    const lag = statuses.find(({ context }) => sameContext(context, LAG));
     return {
       ...parseLine(newest.description),
       line: newest.description,
@@ -290,7 +299,7 @@ class Records {
       url === link && description === line.description;
     const changes = this.#statuses
       .get(sha)
-      .filter(({ context }) => context === CHANGE);
+      .filter(({ context }) => sameContext(context, CHANGE));
     const landed = changes.find((status) => !isOwn(status));
     if (!keepsLine(landed?.description, outcome)) return true;
     if (landed.id > own.id) {
@@ -600,7 +609,7 @@ export function githubClient(env, sleep, request = fetch, now = Date.now) {
   };
   const deliveryStatuses = (statuses) =>
     statuses
-      .filter(({ context }) => context.startsWith("delivery/"))
+      .filter(({ context }) => isDeliveryContext(context))
       .map((status) => ({ ...status, description: status.description ?? "" }));
   const trustedStatuses = async (sha) =>
     deliveryStatuses(

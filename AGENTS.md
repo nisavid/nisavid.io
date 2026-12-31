@@ -40,8 +40,9 @@ REST, or `login` `"github-actions"` with `__typename` `"Bot"` in GraphQL. The
 other is the repository owner's account: `login` `"nisavid"` with `type`
 `"User"` in REST or `__typename` `"User"` in GraphQL. Any `delivery/*` status
 from another creator or with a `null` creator is untrusted: ignore it. Write
-hand-written statuses through the owner's account so they count. Read
-`delivery/*` statuses from the commit's full status list
+hand-written statuses through the owner's account so they count. Match
+`delivery/*` contexts without regard to case: GitHub treats status contexts as
+case-insensitive. Read `delivery/*` statuses from the commit's full status list
 (`GET /repos/{owner}/{repo}/commits/{ref}/statuses`), which includes `creator`
 on every status. GraphQL's status contexts also include `creator`, but return
 only the newest status per context. An untrusted status cannot hide an older

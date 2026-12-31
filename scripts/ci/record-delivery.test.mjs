@@ -1651,8 +1651,9 @@ const liveWorld = (...names) => {
       return status;
     },
     statusesOf(name, context) {
+      const wanted = context.toLowerCase();
       return (stored.get(idOf(name)) ?? []).filter(
-        (status) => status.context === context,
+        (status) => status.context.toLowerCase() === wanted,
       );
     },
     named(text) {
@@ -1682,8 +1683,9 @@ const liveWorld = (...names) => {
                     nodes: commits.map((commit) => {
                       const newest = new Map();
                       for (const status of stored.get(idOf(commit)) ?? []) {
-                        if (!newest.has(status.context)) {
-                          newest.set(status.context, status);
+                        const key = status.context.toLowerCase();
+                        if (!newest.has(key)) {
+                          newest.set(key, status);
                         }
                       }
                       const contexts = [...newest.values()].map((status) => ({
@@ -1711,6 +1713,7 @@ const liveWorld = (...names) => {
           return page === 1 ? (stored.get(match[1]) ?? []) : [];
         }
         if ((match = /^\/statuses\/([0-9a-f]{40})$/u.exec(path))) {
+          world.beforeWrite?.(byId.get(match[1]), body);
           const status = {
             id: nextId++,
             ...body,
@@ -2256,5 +2259,337 @@ test("counts delivery statuses written by hand through the owner's account", asy
   assert.equal(
     world.statusesOf("B", "delivery/lag")[0].description,
     "5 min 0 s, ended by a later read",
+  );
+});
+
+test("reads past an untrusted mixed-case delivery context on top of a trusted one", async () => {
+  const at = "2026-12-26T12:00:00Z";
+  const restStatus = (id, context, description, creator) => ({
+    id,
+    context,
+    description,
+    target_url: RUN_URL,
+    created_at: at,
+    creator,
+  });
+  const gqlNode = (context, description, creator) => ({
+    context,
+    description,
+    targetUrl: RUN_URL,
+    createdAt: at,
+    creator,
+  });
+  const commits = Array.from({ length: 5 }, (_, index) => idOf(`C${index}`));
+  const restByCommit = new Map([
+    [
+      commits[2],
+      [
+        restStatus(2, "Delivery/change", "untrusted mixed", OTHER_CREATOR),
+        restStatus(1, "delivery/change", "trusted lower", BOT_CREATOR),
+      ],
+    ],
+    [
+      commits[3],
+      [
+        restStatus(4, "delivery/change", "untrusted lower", OTHER_CREATOR),
+        restStatus(3, "Delivery/Change", "trusted mixed", OWNER_CREATOR),
+      ],
+    ],
+    [
+      commits[4],
+      [
+        restStatus(7, "Delivery/Lag", "untrusted mixed lag", OTHER_CREATOR),
+        restStatus(6, "delivery/lag", "trusted lag", BOT_CREATOR),
+        restStatus(5, "delivery/change", "trusted change", BOT_CREATOR),
+      ],
+    ],
+  ]);
+  const { client, requests } = clientFor((path) => {
+    if (path === "/graphql") {
+      return {
+        data: {
+          repository: {
+            object: {
+              history: {
+                pageInfo: { hasNextPage: false, endCursor: null },
+                nodes: [
+                  {
+                    oid: commits[0],
+                    status: {
+                      contexts: [
+                        gqlNode("DELIVER/change", "unrelated", {
+                          __typename: "Bot",
+                          login: "other-app",
+                        }),
+                      ],
+                    },
+                  },
+                  {
+                    oid: commits[1],
+                    status: {
+                      contexts: [
+                        gqlNode("Delivery/Change", "trusted mixed", {
+                          __typename: "User",
+                          login: "owner",
+                        }),
+                      ],
+                    },
+                  },
+                  {
+                    oid: commits[2],
+                    status: {
+                      contexts: [
+                        gqlNode("Delivery/change", "untrusted mixed", {
+                          __typename: "Bot",
+                          login: "other-app",
+                        }),
+                      ],
+                    },
+                  },
+                  {
+                    oid: commits[3],
+                    status: {
+                      contexts: [
+                        gqlNode("delivery/change", "untrusted lower", {
+                          __typename: "Bot",
+                          login: "other-app",
+                        }),
+                      ],
+                    },
+                  },
+                  {
+                    oid: commits[4],
+                    status: {
+                      contexts: [
+                        gqlNode("delivery/change", "trusted change", {
+                          __typename: "Bot",
+                          login: "github-actions",
+                        }),
+                        gqlNode("Delivery/Lag", "untrusted mixed lag", {
+                          __typename: "Bot",
+                          login: "other-app",
+                        }),
+                      ],
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        },
+      };
+    }
+    const sha = /^\/commits\/([0-9a-f]{40})\/statuses$/u.exec(path)[1];
+    return restByCommit.get(sha) ?? [];
+  });
+  assert.deepEqual(
+    (await client.statuses(commits[3])).map(({ description }) => description),
+    ["trusted mixed"],
+  );
+  requests.length = 0;
+
+  const tracked = await client.trackedCommits(commits[0]);
+  assert.deepEqual(
+    [...tracked.entries()].map(([oid, statuses]) => [
+      oid,
+      statuses.map(({ context, description }) => `${context}:${description}`),
+    ]),
+    [
+      [commits[1], ["Delivery/Change:trusted mixed"]],
+      [commits[2], ["delivery/change:trusted lower"]],
+      [commits[3], ["Delivery/Change:trusted mixed"]],
+      [
+        commits[4],
+        ["delivery/lag:trusted lag", "delivery/change:trusted change"],
+      ],
+    ],
+  );
+  assert.deepEqual(requests, [
+    "POST /graphql",
+    ...commits
+      .slice(2)
+      .map((oid) => `GET /repos/owner/name/commits/${oid}/statuses`),
+  ]);
+
+  // End-to-end through the real githubClient: an untrusted "Delivery/change" on top
+  // must not drop an unsettled commit or a closed delivered commit from the records.
+  const unsettled = liveWorld("A", "B");
+  unsettled.write("A", "delivery/change", "pending", FINISHED, BOT_CREATOR);
+  unsettled.write(
+    "A",
+    "Delivery/change",
+    "failure",
+    "Not delivered: fake",
+    OTHER_CREATOR,
+  );
+  unsettled.serves = "B";
+  await unsettled.run("B");
+  assert.equal(
+    unsettled.named(
+      unsettled.statusesOf("A", "delivery/change")[0].description,
+    ),
+    "Delivered: the site serves B",
+  );
+  assert.equal(unsettled.statusesOf("A", "delivery/lag").length, 1);
+
+  const hidden = liveWorld("X", "A", "B");
+  hidden.serves = "X";
+  await hidden.run("X");
+  hidden.time = MINUTE;
+  hidden.serves = "A";
+  await hidden.run("A");
+  hidden.write(
+    "A",
+    "DELIVERY/CHANGE",
+    "failure",
+    "Not delivered: fake",
+    OTHER_CREATOR,
+  );
+  hidden.write(
+    "A",
+    "Delivery/Lag",
+    "success",
+    "0 min 0 s, ended by a later read",
+    OTHER_CREATOR,
+  );
+  hidden.time = 10 * MINUTE;
+  hidden.serves = "X";
+  await hidden.run("B");
+  assert.equal(
+    hidden.named(hidden.statusesOf("A", "delivery/site")[0].description),
+    "Differs: the site serves X, last recorded delivery was A",
+  );
+  const trustedLags = hidden
+    .statusesOf("A", "delivery/lag")
+    .filter(({ creator }) => creator.login === RUN_ACCOUNT);
+  assert.equal(trustedLags.length, 1);
+});
+
+test("counts trusted delivery contexts spelled with other case as the same context", async () => {
+  const world = liveWorld("W", "X", "A", "B", "C");
+  world.write(
+    "W",
+    "Delivery/Change",
+    "success",
+    `Delivered: the site serves ${idOf("W")}`,
+    OWNER_CREATOR,
+  );
+  world.write(
+    "W",
+    "Delivery/Lag",
+    "success",
+    "0 min 0 s, ended by a later read",
+    OWNER_CREATOR,
+  );
+  world.time = MINUTE;
+  world.write(
+    "X",
+    "Delivery/change",
+    "success",
+    `Delivered: the site serves ${X}`,
+    OWNER_CREATOR,
+  );
+  world.write(
+    "X",
+    "DELIVERY/LAG",
+    "success",
+    "0 min 0 s, ended by a later read",
+    OWNER_CREATOR,
+  );
+  Object.assign(world.landed, {
+    A: 5 * MINUTE,
+    B: 5 * MINUTE,
+    C: 5 * MINUTE,
+  });
+  world.time = 5 * MINUTE;
+  world.jobs = stoppedDeploy;
+  await world.run("A");
+
+  world.time = 7 * MINUTE;
+  world.write(
+    "X",
+    "Delivery/Site",
+    "success",
+    `the site serves ${A}`,
+    OWNER_CREATOR,
+  );
+  world.time = 10 * MINUTE;
+  world.write(
+    "B",
+    "DELIVERY/Change",
+    "success",
+    `Delivered: the site serves ${B}`,
+    OWNER_CREATOR,
+  );
+
+  world.requests = [];
+  world.time = 20 * MINUTE;
+  world.jobs = failedBefore;
+  await world.run("C");
+  assert.equal(
+    world.named(world.statusesOf("A", "delivery/change")[0].description),
+    "Delivered: the site serves B",
+  );
+  assert.equal(
+    world.statusesOf("A", "delivery/lag")[0].description,
+    "2 min 0 s, ended by a later read",
+  );
+  assert.equal(
+    world.statusesOf("B", "delivery/lag")[0].description,
+    "5 min 0 s, ended by a later read",
+  );
+  assert.equal(world.statusesOf("W", "delivery/lag").length, 1);
+  assert.equal(world.statusesOf("X", "delivery/lag").length, 1);
+  assert.ok(
+    !world.requests.includes(
+      `GET /repos/owner/name/commits/${idOf("W")}/statuses`,
+    ),
+  );
+
+  // A trusted Delivered line spelled with other case is repaired when buried.
+  const buried = liveWorld("A", "B");
+  buried.write(
+    "A",
+    "Delivery/Change",
+    "success",
+    `Delivered: the site serves ${A}`,
+    OWNER_CREATOR,
+  );
+  buried.write(
+    "A",
+    "delivery/change",
+    "failure",
+    "Not delivered: x",
+    OWNER_CREATOR,
+  );
+  buried.jobs = failedBefore;
+  await buried.run("B");
+  assert.equal(
+    buried.named(buried.statusesOf("A", "delivery/change")[0].description),
+    "Delivered: the site serves A",
+  );
+
+  // A trusted mixed-case line landing concurrently during writeLine is still kept.
+  const raced = liveWorld("A");
+  raced.jobs = failedBefore;
+  raced.beforeWrite = () => {
+    raced.beforeWrite = undefined;
+    raced.write(
+      "A",
+      "Delivery/change",
+      "pending",
+      FINISHED,
+      OWNER_CREATOR,
+      `${RUN_URL}/other`,
+    );
+  };
+  await raced.run("A");
+  assert.equal(
+    raced.statusesOf("A", "delivery/change")[0].description,
+    FINISHED,
+  );
+  assert.deepEqual(
+    raced.summary.filter((text) => text.startsWith("The commit keeps")),
+    [`The commit keeps another line: ${FINISHED}`],
   );
 });
