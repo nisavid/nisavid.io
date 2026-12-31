@@ -20,7 +20,7 @@ permission applies to that entire job: its source and dependencies must be
 trusted even before the authentication step runs. That ordering limits the
 credential file's lifetime; it does not isolate earlier steps from OIDC access.
 
-The deployment uses Node.js 22, pnpm 9.15.9, and Firebase CLI 15.34.0. Node.js
+The deployment uses Node.js 22, pnpm 9.15.9, and Firebase CLI 16.0.1. Node.js
 20 is scheduled for decommission on **October 30, 2026**, after which Firebase
 Functions deployments using it cannot proceed. The old CLI 13.10.2 does not
 recognize the Node.js 22 runtime. See the
@@ -110,7 +110,7 @@ HTTP function, this normally preserves existing configuration. See
 [service agents](https://docs.cloud.google.com/iam/docs/create-service-agents).
 
 Inspect the existing Functions Artifact Registry repository's cleanup policy.
-CLI 15.34.0 can fail a noninteractive deployment after updating Functions if no
+CLI 16.0.1 can fail a noninteractive deployment after updating Functions if no
 cleanup policy or explicit cleanup opt-out has been configured. An administrator
 should configure this once; for example, to retain images for 30 days, run the
 following from the repository with the pinned CLI installed and review the
@@ -212,7 +212,7 @@ loop; merely finding a legacy account with the builder role does not establish
 that this function uses it. See
 [the legacy Cloud Build account's limitations](https://docs.cloud.google.com/build/docs/cloud-build-service-account#limitations).
 
-Firebase CLI 15.34.0 still tests `actAs` on the legacy App Engine
+Firebase CLI 16.0.1 still tests `actAs` on the legacy App Engine
 account even for gen2 deployment; this explains the additional
 `PROJECT_ID@appspot.gserviceaccount.com` entry. Verify that account exists
 before granting it; do not recreate a missing legacy account merely for this
@@ -442,17 +442,17 @@ or a live deployment. Local and GitHub Actions results are separate evidence.
 The rate-limit fix adds `functions`' `test:emulator` script. When it is present,
 the required **Validate Firebase build** job also runs its real Firestore
 transaction and client-rule tests against `demo-contact-rate-limit`. It selects
-Temurin Java 21 and needs no production credentials. A failing emulator test
+Temurin Java 25 and needs no production credentials. A failing emulator test
 fails validation, which blocks deployment.
 
 The reported Codex setup above predates these tests. For execution in Codex
-Security Cloud, additionally select Java 21 or newer and record `java --version`
+Security Cloud, additionally select Java 25 or newer and record `java --version`
 with the validation results. Do not assume the Universal image or a successful
-static scan establishes the installed Java version. Firebase CLI 15.34.0 rejects
-Java versions below 21.
+static scan establishes the installed Java version. Firebase CLI 16.0.1 rejects
+Java versions below 25.
 
 For Linux x86-64, the following optional setup installs the verified Temurin
-21.0.12.1+1 JRE archive. Append it to both setup and maintenance scripts if the
+25.0.5.1+2 JRE archive. Append it to both setup and maintenance scripts if the
 environment does not already supply a compatible Java runtime:
 
 ```bash
@@ -462,18 +462,18 @@ case "$(uname -s):$(uname -m)" in
   *) echo 'This Java archive requires Linux x86-64.' >&2; exit 1 ;;
 esac
 
-CONTACT_JAVA_DIR="$HOME/.cache/nisavid-temurin21"
-CONTACT_JAVA_ARCHIVE="$CONTACT_JAVA_DIR/temurin21-jre.tar.gz"
+CONTACT_JAVA_DIR="$HOME/.cache/nisavid-temurin25"
+CONTACT_JAVA_ARCHIVE="$CONTACT_JAVA_DIR/temurin25-jre.tar.gz"
 mkdir -p "$CONTACT_JAVA_DIR"
 curl --fail --location \
-  'https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.12.1%2B1/OpenJDK21U-jre_x64_linux_hotspot_21.0.12.1_1.tar.gz' \
+  'https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_x64_linux_hotspot_25.0.5.1_2.tar.gz' \
   --output "$CONTACT_JAVA_ARCHIVE"
 printf '%s  %s\n' \
-  '2413149700df0f7d440500a84a8f764c535f21e5a5e87d38328b64eec2c5b500' \
+  '2edef9e4f81ec5ee426d023336d4cfbd7b4644e99884e7a73a6a867b70b17acf' \
   "$CONTACT_JAVA_ARCHIVE" | sha256sum --check
 tar --extract --gzip --no-same-owner \
   --file "$CONTACT_JAVA_ARCHIVE" --directory "$CONTACT_JAVA_DIR"
-export JAVA_HOME="$CONTACT_JAVA_DIR/jdk-21.0.12.1+1-jre"
+export JAVA_HOME="$CONTACT_JAVA_DIR/jdk-25.0.5.1+2-jre"
 export PATH="$JAVA_HOME/bin:$PATH"
 java --version
 ```
@@ -486,14 +486,14 @@ exports made during setup must not be assumed to persist into later agent
 shells:
 
 ```bash
-export JAVA_HOME="$HOME/.cache/nisavid-temurin21/jdk-21.0.12.1+1-jre"
+export JAVA_HOME="$HOME/.cache/nisavid-temurin25/jdk-25.0.5.1+2-jre"
 export PATH="$JAVA_HOME/bin:$PATH"
 java --version
 ```
 
 Add `storage.googleapis.com` to the Codex custom domain allowlist for the
 Firestore emulator download, or pre-cache the emulator matching the pinned
-Firebase CLI during setup. CLI 15.34.0 uses Firestore emulator 1.22.0 and
+Firebase CLI during setup. CLI 16.0.1 uses Firestore emulator 1.23.0 and
 verifies its bundled checksum. After installing dependencies,
 `pnpm exec firebase setup:emulators:firestore` populates the emulator cache.
 Neither the JRE download nor the emulator requires production cloud access or
@@ -594,6 +594,9 @@ partly deployed Functions change separately from a Hosting rollback.
 The gate can be set to `false` to prevent new production jobs during setup or
 incident handling. Changing it does not stop a deployment that has already
 started.
+
+Do not run the production deploy with `--debug`: the debug output of a failed
+sign-in can contain credentials.
 
 A Delivered line shows that a deploy containing the commit finished, and which
 commit the site served when it was read. It does not show that the commit's
