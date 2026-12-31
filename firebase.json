@@ -9,7 +9,12 @@
     "cleanUrls": true,
     "trailingSlash": false,
     "public": "dist",
-    "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/.!(well-known)/**",
+      "**/node_modules/**"
+    ],
     "rewrites": [
       {
         "source": "/robots.txt",

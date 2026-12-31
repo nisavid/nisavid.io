@@ -53,6 +53,8 @@ jobs:
           FIREBASE_MEASUREMENT_ID: G-PLACEHOLDER
           FIREBASE_RECAPTCHA_SITE_KEY: ci-public-placeholder
         run: pnpm run build
+      - name: Check the built site
+        run: node scripts/ci/check-hosting-dir.mjs
       - name: Test Elm
         run: pnpm exec elm-test-rs
       - name: Check and build Functions
@@ -174,6 +176,9 @@ jobs:
       - name: Write Functions parameters
         if: steps.current-main.outputs.deploy == 'true'
         run: node scripts/ci/firebase-env.mjs --write-functions-env
+      - name: Check the built site
+        if: steps.current-main.outputs.deploy == 'true'
+        run: node scripts/ci/check-hosting-dir.mjs
       - name: Authenticate to Google Cloud
         if: steps.current-main.outputs.deploy == 'true'
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
@@ -183,6 +188,10 @@ jobs:
           service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
       - name: Deploy Hosting and Functions
         if: steps.current-main.outputs.deploy == 'true'
+        # Either variable can put credentials into a failed sign-in's output.
+        env:
+          DEBUG: ""
+          GOOGLE_SDK_NODE_LOGGING: ""
         run:
           pnpm exec firebase deploy --project xenon-sentry-395319 --only
           hosting,functions --non-interactive
