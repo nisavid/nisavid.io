@@ -1,0 +1,47 @@
+{
+  "endpoints": {
+    "sendContactFormEmail": {
+      "availableMemoryMb": null,
+      "timeoutSeconds": null,
+      "minInstances": null,
+      "maxInstances": 2,
+      "ingressSettings": null,
+      "concurrency": null,
+      "serviceAccountEmail": null,
+      "vpc": null,
+      "platform": "gcfv2",
+      "secretEnvironmentVariables": [
+        {
+          "key": "MAILTRAP_PASS"
+        },
+        {
+          "key": "CONTACT_RATE_LIMIT_SECRET"
+        }
+      ],
+      "labels": {},
+      "callableTrigger": {},
+      "entryPoint": "sendContactFormEmail"
+    }
+  },
+  "specVersion": "v1alpha1",
+  "requiredAPIs": [],
+  "extensions": {},
+  "params": [
+    {
+      "type": "secret",
+      "name": "MAILTRAP_PASS"
+    },
+    {
+      "type": "secret",
+      "name": "CONTACT_RATE_LIMIT_SECRET"
+    },
+    {
+      "name": "SENDER",
+      "type": "string"
+    },
+    {
+      "name": "TO",
+      "type": "string"
+    }
+  ]
+}

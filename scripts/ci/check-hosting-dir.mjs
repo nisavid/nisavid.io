@@ -42,10 +42,26 @@ export function checkHostingDir(dist) {
   visit("");
 }
 
+/**
+ * Refuse to stand for a Hosting deploy that publishes another folder.
+ * firebase-tools gives a hook the folder it will publish as RESOURCE_DIR.
+ * @param {string} dist - The folder that is checked.
+ * @param {string | undefined} published - RESOURCE_DIR, unset outside a hook.
+ */
+export function checkPublishedDir(dist, published) {
+  if (published && realpathSync(published) !== realpathSync(dist)) {
+    throw new Error(
+      `Hosting would publish another folder: ${JSON.stringify(published)}`,
+    );
+  }
+}
+
 // Real paths, so that running this through a link still checks the site.
 if (
   process.argv[1] &&
   realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
 ) {
-  checkHostingDir(fileURLToPath(new URL("../../dist", import.meta.url)));
+  const dist = fileURLToPath(new URL("../../dist", import.meta.url));
+  checkHostingDir(dist);
+  checkPublishedDir(dist, process.env.RESOURCE_DIR);
 }

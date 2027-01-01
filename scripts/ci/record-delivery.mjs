@@ -4,6 +4,7 @@ import { appendFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
+  BUILD_JOB,
   DEPLOY_JOB,
   VALIDATE_JOB,
   deliveredLine,
@@ -434,8 +435,8 @@ export async function recordRun(deps) {
   const { sha, runUrl, github, git, say } = deps;
   git.fetchMain(); // If this fails, the main that the job checked out stands.
 
-  const { validate, deploy } = await github.jobs();
-  const judged = judgeJobs(validate, deploy, git.main().at(-1) === sha);
+  const { validate, build, deploy } = await github.jobs();
+  const judged = judgeJobs(validate, build, deploy, git.main().at(-1) === sha);
   let { line } = judged;
   const saw = new Map();
   let read = { kind: "none" };
@@ -621,7 +622,7 @@ export function githubClient(env, sleep, request = fetch, now = Date.now) {
     ).filter(({ creator }) => isTrusted(creator, "type", RUN_ACCOUNT));
 
   return {
-    // The run's validation and deploy jobs, once both have ended.
+    // The run's validation, build, and deploy jobs, once all have ended.
     async jobs() {
       const url = `${repository}/actions/runs/${env.GITHUB_RUN_ID}/jobs?filter=all&`;
       for (let attempt = 1; attempt <= 12; attempt += 1) {
@@ -632,13 +633,16 @@ export function githubClient(env, sleep, request = fetch, now = Date.now) {
             .filter((job) => job.name === name)
             .sort((a, b) => b.run_attempt - a.run_attempt)[0];
         const validate = newest(VALIDATE_JOB);
+        const build = newest(BUILD_JOB);
         const deploy = newest(DEPLOY_JOB);
-        if (validate?.conclusion && deploy?.conclusion) {
-          return { validate, deploy };
+        if (validate?.conclusion && build?.conclusion && deploy?.conclusion) {
+          return { validate, build, deploy };
         }
         await sleep(5 * 1000);
       }
-      throw new Error("The run's validation and deploy jobs have not ended.");
+      throw new Error(
+        "The run's validation, build, and deploy jobs have not ended.",
+      );
     },
 
     // The job's log, or null if GitHub does not have it.

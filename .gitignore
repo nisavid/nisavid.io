@@ -10,5 +10,6 @@
 .firebase/*.cache
 .parcel-cache/
 dist/
+functions/functions.yaml
 functions/lib/**/*.js
 functions/lib/**/*.js.map

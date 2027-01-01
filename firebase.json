@@ -37,12 +37,11 @@
         ".secret.local",
         "**/gha-creds-*.json",
         "firebase-debug.log",
-        "firebase-debug.*.log"
+        "firebase-debug.*.log",
+        "functions.yaml",
+        "functions.expected.yaml"
       ],
-      "predeploy": [
-        "pnpm --prefix \"$RESOURCE_DIR\" run lint",
-        "pnpm --prefix \"$RESOURCE_DIR\" run build"
-      ]
+      "predeploy": ["node scripts/ci/functions-predeploy.mjs"]
     }
   ]
 }

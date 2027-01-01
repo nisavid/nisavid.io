@@ -14,11 +14,54 @@ only because the latest commit did not deploy.
 
 Authentication uses GitHub OIDC and Google Workload Identity Federation (WIF)
 through a dedicated deployment service account. There is no service-account JSON
-key or `FIREBASE_TOKEN` to store. Build and test jobs do not need production
-credentials. The production job authenticates after validation succeeds. OIDC
-permission applies to that entire job: its source and dependencies must be
-trusted even before the authentication step runs. That ordering limits the
-credential file's lifetime; it does not isolate earlier steps from OIDC access.
+key or `FIREBASE_TOKEN` to store. Only the deploy job has `id-token: write`. The
+permission applies to that entire job, so everything the job runs must be
+trusted, before the authentication step as well as after it.
+
+## How a run builds and deploys
+
+1. **Validate Firebase build** checks every pull request and push with
+   placeholder configuration. It also compares the function description and
+   rehearses the handover of the built files.
+2. **Build production site** runs on `main` while deploys are enabled. It builds
+   with the eight public web variables of the `firebase-production` environment
+   (`deployment: false`, so it records no deployment), tests, checks the built
+   site, and uploads `dist/` and `functions/lib/` as one archive, kept for a
+   day. The repository is public, so treat the archive as public: it never holds
+   the Functions parameter file or any credential.
+3. **Deploy Firebase production** installs from the lockfile with
+   `--ignore-scripts`, installs nothing in `functions/`, downloads that run's
+   archive, and unpacks it. `scripts/ci/handover.mjs` refuses an archive with
+   another SHA-256, with anything besides a built site and compiled functions,
+   or built from another commit. The job does not build, lint, or test.
+
+Because the Functions packages are not installed there, each deploy logs one
+warning: "Couldn't find firebase-functions package in your source code."
+
+### The function description
+
+The deploy reads what to deploy from `functions/functions.expected.yaml`, which
+the deploy job copies to `functions/functions.yaml`, instead of loading the
+function code. Validation and the build fail where that file does not match the
+compiled functions. After changing a function's options, its parameters or
+secrets, or the `firebase-functions` version, build the functions, run
+`node scripts/ci/functions-manifest.mjs write`, and commit the result in the
+same pull request. Dependabot cannot do this, so its update of
+`firebase-functions` may fail validation until someone does.
+
+### Checks during the deploy
+
+`firebase.json` runs two predeploy hooks, before anything is uploaded:
+
+- `scripts/ci/check-hosting-dir.mjs` refuses a built site that holds a symbolic
+  link, a hidden file or folder other than a top-level `.well-known`, or anything
+  that is not a file or folder, and a deploy that would publish a folder other
+  than `dist`. The build and deploy jobs also run it as a step.
+- `scripts/ci/functions-predeploy.mjs` lints and builds the functions. With
+  `FIREBASE_PREBUILT=1`, as in the deploy job, it instead requires the built
+  files and a `functions/functions.yaml` equal to the expected file. Without the
+  variable it refuses to run while `functions/functions.yaml` exists, so remove
+  a leftover copy before a local deploy.
 
 The deployment uses Node.js 22, pnpm 9.15.9, and Firebase CLI 16.0.1. Node.js
 20 is scheduled for decommission on **October 30, 2026**, after which Firebase
@@ -309,8 +352,8 @@ In `nisavid/nisavid.io`:
 
 1. Under **Settings → Actions → General**, enable Actions and allow the pinned
    `actions/checkout`, `actions/setup-node`, `actions/setup-java`,
-   `pnpm/action-setup`, and `google-github-actions/auth` actions used by the
-   workflow. Keep the default `GITHUB_TOKEN` permissions read-only; the
+   `actions/upload-artifact`, `actions/download-artifact`, `pnpm/action-setup`,
+   and `google-github-actions/auth` actions used by the workflow. Keep the default `GITHUB_TOKEN` permissions read-only; the
    deployment job explicitly requests `id-token: write` for OIDC.
 2. Under **Settings → Environments**, create **`firebase-production`**. Restrict
    deployment branches to the selected branch **`main`**, with no tag rule. Omit

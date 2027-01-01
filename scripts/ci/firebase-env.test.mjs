@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { firebaseEnvironment } from "./firebase-env.mjs";
+import { firebaseEnvironment, publicEnvironment } from "./firebase-env.mjs";
 
 const project = "example-project";
 const configuration = {
@@ -107,5 +107,24 @@ test("rejects multiline configuration and dotenv injection", () => {
       { ...configuration, FIREBASE_FUNCTIONS_TO: 'owner"@example.com' },
       project,
     ),
+  );
+});
+
+test("checks a build's configuration from the public values alone", () => {
+  const only = Object.fromEntries(
+    Object.entries(configuration).filter(
+      ([name]) => !/^GCP_|^FIREBASE_FUNCTIONS_/u.test(name),
+    ),
+  );
+  assert.equal(Object.keys(only).length, 8);
+  publicEnvironment(only, project);
+  for (const name of Object.keys(only)) {
+    assert.throws(() => publicEnvironment({ ...only, [name]: "" }, project), {
+      message: `${name} must be configured as a nonempty, single line.`,
+    });
+  }
+  assert.throws(
+    () => publicEnvironment(only, "another-project"),
+    /must match \.firebaserc/u,
   );
 });

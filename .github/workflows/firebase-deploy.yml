@@ -62,6 +62,12 @@ jobs:
           pnpm --dir functions run check
           pnpm --dir functions run build
           pnpm --dir functions --if-present run test
+      - name: Compare the function description
+        run: node scripts/ci/functions-manifest.mjs check
+      - name: Pack and unpack the built files
+        run: |
+          sha256="$(node scripts/ci/handover.mjs pack "$RUNNER_TEMP/site.tar")"
+          node scripts/ci/handover.mjs unpack "$RUNNER_TEMP/site.tar" "$sha256" "$RUNNER_TEMP/unpacked"
       - name: Lint and typecheck sources
         run: |
           pnpm run lint
@@ -99,9 +105,84 @@ jobs:
           echo '### Firebase deployment is not enabled' >> "$GITHUB_STEP_SUMMARY"
           echo 'No production deployment was attempted. Complete docs/firebase-deployment.md, then set the repository variable FIREBASE_DEPLOY_ENABLED to true.' >> "$GITHUB_STEP_SUMMARY"
 
+  # Makes the production files that the deploy job sends.
+  build:
+    name: Build production site
+    needs: validate
+    if: >-
+      github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      vars.FIREBASE_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # For the environment's variables only; the deploy job records the deployment.
+    environment:
+      name: firebase-production
+      deployment: false
+    permissions:
+      contents: read
+    env:
+      FIREBASE_API_KEY: ${{ vars.FIREBASE_API_KEY }}
+      FIREBASE_AUTH_DOMAIN: ${{ vars.FIREBASE_AUTH_DOMAIN }}
+      FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+      FIREBASE_STORAGE_BUCKET: ${{ vars.FIREBASE_STORAGE_BUCKET }}
+      FIREBASE_MESSAGING_SENDER_ID: ${{ vars.FIREBASE_MESSAGING_SENDER_ID }}
+      FIREBASE_APP_ID: ${{ vars.FIREBASE_APP_ID }}
+      FIREBASE_MEASUREMENT_ID: ${{ vars.FIREBASE_MEASUREMENT_ID }}
+      FIREBASE_RECAPTCHA_SITE_KEY: ${{ vars.FIREBASE_RECAPTCHA_SITE_KEY }}
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      sha256: ${{ steps.pack.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          version: 9.15.9
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            functions/pnpm-lock.yaml
+      - name: Validate public configuration
+        run: node scripts/ci/firebase-env.mjs --public
+      - name: Install dependencies
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --dir functions install --frozen-lockfile
+      - name: Build, lint, and test production sources
+        run: |
+          node --test scripts/ci/*.test.mjs
+          pnpm run build
+          pnpm run lint
+          pnpm run check
+          pnpm exec elm-test-rs
+          pnpm --dir functions run lint
+          pnpm --dir functions run check
+          pnpm --dir functions run build
+          pnpm --dir functions --if-present run test
+      - name: Compare the function description
+        run: node scripts/ci/functions-manifest.mjs check
+      - name: Check the built site
+        run: node scripts/ci/check-hosting-dir.mjs
+      - name: Pack the built files
+        id: pack
+        run: node scripts/ci/handover.mjs pack "$RUNNER_TEMP/site.tar"
+      - name: Upload the built files
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: production-site
+          path: ${{ runner.temp }}/site.tar
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
   deploy:
     name: Deploy Firebase production
-    needs: validate
+    needs: [validate, build]
     if: >-
       github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
       vars.FIREBASE_DEPLOY_ENABLED == 'true'
@@ -141,27 +222,22 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
-          cache: pnpm
-          cache-dependency-path: |
-            pnpm-lock.yaml
-            functions/pnpm-lock.yaml
+          package-manager-cache: false
       - name: Validate production configuration
         run: node scripts/ci/firebase-env.mjs
-      - name: Install dependencies
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm --dir functions install --frozen-lockfile
-      - name: Build, lint, and test production sources
-        run: |
-          node --test scripts/ci/*.test.mjs
-          pnpm run build
-          pnpm run lint
-          pnpm run check
-          pnpm exec elm-test-rs
-          pnpm --dir functions run lint
-          pnpm --dir functions run check
-          pnpm --dir functions run build
-          pnpm --dir functions --if-present run test
+      - name: Install deployment tools
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Download the built files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          path: ${{ runner.temp }}/received
+      - name: Unpack the built files
+        env:
+          SITE_SHA256: ${{ needs.build.outputs.sha256 }}
+        run:
+          node scripts/ci/handover.mjs unpack "$RUNNER_TEMP/received/site.tar"
+          "$SITE_SHA256"
       - name: Skip commits superseded on main
         id: current-main
         run: |
@@ -176,6 +252,9 @@ jobs:
       - name: Write Functions parameters
         if: steps.current-main.outputs.deploy == 'true'
         run: node scripts/ci/firebase-env.mjs --write-functions-env
+      - name: Add the function description
+        if: steps.current-main.outputs.deploy == 'true'
+        run: cp functions/functions.expected.yaml functions/functions.yaml
       - name: Check the built site
         if: steps.current-main.outputs.deploy == 'true'
         run: node scripts/ci/check-hosting-dir.mjs
@@ -188,8 +267,9 @@ jobs:
           service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
       - name: Deploy Hosting and Functions
         if: steps.current-main.outputs.deploy == 'true'
-        # These variables can make the tools print credentials.
+        # The last three variables can make the tools print credentials.
         env:
+          FIREBASE_PREBUILT: "1"
           DEBUG: ""
           GOOGLE_SDK_NODE_LOGGING: ""
           NODE_DEBUG: ""
@@ -204,7 +284,7 @@ jobs:
   # job's steps, by name: scripts/ci/delivery-rules.mjs holds the names.
   record-delivery:
     name: Record delivery
-    needs: [validate, deploy]
+    needs: [validate, build, deploy]
     if: >-
       always() && github.ref == 'refs/heads/main' && github.event_name !=
       'pull_request'

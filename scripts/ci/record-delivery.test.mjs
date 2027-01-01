@@ -8,6 +8,7 @@ import test from "node:test";
 
 import {
   DEPLOY_COMMAND,
+  BUILD_JOB,
   DEPLOY_JOB,
   DEPLOY_STEP,
   SUPERSEDED_STEP,
@@ -244,8 +245,10 @@ const ended = (name, conclusion, steps = []) => ({
   })),
 });
 const validated = ended(VALIDATE_JOB, "success");
+const built = ended(BUILD_JOB, "success");
 const finishedDeploy = {
   validate: validated,
+  build: built,
   deploy: ended(DEPLOY_JOB, "success", [
     [SUPERSEDED_STEP, "success"],
     [DEPLOY_STEP, "success"],
@@ -253,6 +256,7 @@ const finishedDeploy = {
 };
 const failedBefore = {
   validate: validated,
+  build: built,
   deploy: ended(DEPLOY_JOB, "failure", [
     ["Install dependencies", "failure"],
     [DEPLOY_STEP, "skipped"],
@@ -308,12 +312,14 @@ const stage = (world, what, logs) => {
   const run = (conclusion, steps) => {
     world.jobs = {
       validate: validated,
+      build: built,
       deploy: ended(DEPLOY_JOB, conclusion, steps),
     };
   };
   if ((match = /^checks (\w+) at (.+)$/u.exec(what))) {
     world.jobs = {
       validate: ended(VALIDATE_JOB, match[1], [[match[2], match[1]]]),
+      build: ended(BUILD_JOB, "skipped"),
       deploy: ended(DEPLOY_JOB, "skipped"),
     };
   } else if (what === "deploy off") {
@@ -618,6 +624,7 @@ test("settles nothing by a commit that a failed fetch left unknown", async () =>
 
 const stoppedDeploy = {
   validate: validated,
+  build: built,
   deploy: ended(DEPLOY_JOB, "failure", [[DEPLOY_STEP, "failure"]]),
 };
 
@@ -1071,6 +1078,7 @@ const keeps = (world) =>
 
 const switchedOff = {
   validate: validated,
+  build: built,
   deploy: ended(DEPLOY_JOB, "skipped"),
 };
 const FINISHED =
@@ -1421,13 +1429,15 @@ test("takes the newest listing of each job, once both have ended", async () => {
     return {
       jobs: [
         job(VALIDATE_JOB, 1, "success"),
+        job(BUILD_JOB, 1, "success"),
         job(DEPLOY_JOB, 1, "failure"),
         job(DEPLOY_JOB, 2, polls === 1 ? null : "success"),
       ],
     };
   });
-  const { validate, deploy } = await client.jobs();
+  const { validate, build, deploy } = await client.jobs();
   assert.equal(validate.run_attempt, 1);
+  assert.equal(build.conclusion, "success");
   assert.equal(deploy.conclusion, "success");
   assert.equal(polls, 2);
 
@@ -1664,7 +1674,8 @@ const liveWorld = (...names) => {
       let clock = world.time;
       const { client, requests } = clientFor((path, page, body) => {
         if (path === "/actions/runs/7/jobs") {
-          return { jobs: [world.jobs.validate, world.jobs.deploy] };
+          const { validate, build, deploy } = world.jobs;
+          return { jobs: [validate, build, deploy] };
         }
         if (path.endsWith("/logs")) return 410;
         if (path === "/graphql") {

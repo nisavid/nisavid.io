@@ -12,6 +12,26 @@ const publicVariables = [
   "FIREBASE_RECAPTCHA_SITE_KEY",
 ];
 
+const requireLines = (env, names) => {
+  for (const name of names) {
+    if (!env[name]?.trim() || /[\r\n]/u.test(env[name])) {
+      throw new Error(`${name} must be configured as a nonempty, single line.`);
+    }
+  }
+};
+
+/**
+ * Validate the public web configuration, which is all that a build reads.
+ * @param {object} env - The build environment.
+ * @param {string} projectId - The committed Firebase project identifier.
+ */
+export function publicEnvironment(env, projectId) {
+  requireLines(env, publicVariables);
+  if (env.FIREBASE_PROJECT_ID !== projectId) {
+    throw new Error("FIREBASE_PROJECT_ID must match .firebaserc.");
+  }
+}
+
 /**
  * Validate production configuration without printing its values.
  * @param {object} env - The deployment environment.
@@ -20,20 +40,13 @@ const publicVariables = [
  * @returns {string} The Functions dotenv contents.
  */
 export function firebaseEnvironment(env, projectId, now = Date.now()) {
-  for (const name of [
-    ...publicVariables,
+  publicEnvironment(env, projectId);
+  requireLines(env, [
     "GCP_WORKLOAD_IDENTITY_PROVIDER",
     "GCP_DEPLOY_SERVICE_ACCOUNT",
     "FIREBASE_FUNCTIONS_SENDER",
     "FIREBASE_FUNCTIONS_TO",
-  ]) {
-    if (!env[name]?.trim() || /[\r\n]/u.test(env[name])) {
-      throw new Error(`${name} must be configured as a nonempty, single line.`);
-    }
-  }
-  if (env.FIREBASE_PROJECT_ID !== projectId) {
-    throw new Error("FIREBASE_PROJECT_ID must match .firebaserc.");
-  }
+  ]);
   for (const name of ["FIREBASE_FUNCTIONS_SENDER", "FIREBASE_FUNCTIONS_TO"]) {
     if (!/^[^\s@"\\]+@[^\s@"\\]+$/u.test(env[name])) {
       throw new Error(`${name} must contain a single email address.`);
@@ -69,12 +82,16 @@ if (
   const { projects } = JSON.parse(
     readFileSync(new URL("../../.firebaserc", import.meta.url), "utf8"),
   );
-  const contents = firebaseEnvironment(process.env, projects.default);
-  if (process.argv.includes("--write-functions-env")) {
-    writeFileSync(
-      new URL(`../../functions/.env.${projects.default}`, import.meta.url),
-      contents,
-      { mode: 0o600 },
-    );
+  if (process.argv.includes("--public")) {
+    publicEnvironment(process.env, projects.default);
+  } else {
+    const contents = firebaseEnvironment(process.env, projects.default);
+    if (process.argv.includes("--write-functions-env")) {
+      writeFileSync(
+        new URL(`../../functions/.env.${projects.default}`, import.meta.url),
+        contents,
+        { mode: 0o600 },
+      );
+    }
   }
 }
