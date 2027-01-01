@@ -1415,7 +1415,7 @@ const clientFor = (reply, now) => {
   return { client, requests, waits };
 };
 
-test("takes the newest listing of each job, once both have ended", async () => {
+test("takes the newest listing of each job, once all have ended", async () => {
   let polls = 0;
   const job = (name, run_attempt, conclusion) => ({
     name,
@@ -1429,9 +1429,9 @@ test("takes the newest listing of each job, once both have ended", async () => {
     return {
       jobs: [
         job(VALIDATE_JOB, 1, "success"),
-        job(BUILD_JOB, 1, "success"),
+        job(BUILD_JOB, 1, polls === 1 ? null : "success"),
         job(DEPLOY_JOB, 1, "failure"),
-        job(DEPLOY_JOB, 2, polls === 1 ? null : "success"),
+        job(DEPLOY_JOB, 2, polls < 3 ? null : "success"),
       ],
     };
   });
@@ -1439,7 +1439,7 @@ test("takes the newest listing of each job, once both have ended", async () => {
   assert.equal(validate.run_attempt, 1);
   assert.equal(build.conclusion, "success");
   assert.equal(deploy.conclusion, "success");
-  assert.equal(polls, 2);
+  assert.equal(polls, 3);
 
   const { client: none } = clientFor(() => ({ jobs: [] }));
   await assert.rejects(none.jobs(), /have not ended/u);

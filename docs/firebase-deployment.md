@@ -56,7 +56,7 @@ same pull request. Dependabot cannot do this, so its update of
 - `scripts/ci/check-hosting-dir.mjs` refuses a built site that holds a symbolic
   link, a hidden file or folder other than a top-level `.well-known`, or anything
   that is not a file or folder, and a deploy that would publish a folder other
-  than `dist`. The build and deploy jobs also run it as a step.
+  than `dist`. All three jobs also run it as a step.
 - `scripts/ci/functions-predeploy.mjs` lints and builds the functions. With
   `FIREBASE_PREBUILT=1`, as in the deploy job, it instead requires the built
   files and a `functions/functions.yaml` equal to the expected file. Without the
@@ -353,8 +353,9 @@ In `nisavid/nisavid.io`:
 1. Under **Settings → Actions → General**, enable Actions and allow the pinned
    `actions/checkout`, `actions/setup-node`, `actions/setup-java`,
    `actions/upload-artifact`, `actions/download-artifact`, `pnpm/action-setup`,
-   and `google-github-actions/auth` actions used by the workflow. Keep the default `GITHUB_TOKEN` permissions read-only; the
-   deployment job explicitly requests `id-token: write` for OIDC.
+   and `google-github-actions/auth` actions used by the workflow. Keep the
+   default `GITHUB_TOKEN` permissions read-only; the deployment job explicitly
+   requests `id-token: write` for OIDC.
 2. Under **Settings → Environments**, create **`firebase-production`**. Restrict
    deployment branches to the selected branch **`main`**, with no tag rule. Omit
    required deployment reviewers and wait timers if every accepted merge should

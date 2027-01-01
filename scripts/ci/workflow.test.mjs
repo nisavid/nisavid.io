@@ -85,13 +85,39 @@ fi
 
 // A change to what the deploy job runs is a change to this list.
 test("the deploy job runs exactly these steps", () => {
-  assert.deepEqual(deploy.needs, ["validate", "build"]);
+  // Everything about the job but its steps, which follow.
+  const { steps, ...job } = deploy;
+  assert.deepEqual(job, {
+    name: DEPLOY_JOB,
+    needs: ["validate", "build"],
+    if: "github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.FIREBASE_DEPLOY_ENABLED == 'true'",
+    "runs-on": "ubuntu-latest",
+    "timeout-minutes": 40,
+    environment: { name: "firebase-production", url: "https://nisavid.io" },
+    concurrency: { group: "firebase-production", "cancel-in-progress": false },
+    permissions: { contents: "read", "id-token": "write" },
+    env: Object.fromEntries(
+      [
+        "FIREBASE_API_KEY",
+        "FIREBASE_AUTH_DOMAIN",
+        "FIREBASE_PROJECT_ID",
+        "FIREBASE_STORAGE_BUCKET",
+        "FIREBASE_MESSAGING_SENDER_ID",
+        "FIREBASE_APP_ID",
+        "FIREBASE_MEASUREMENT_ID",
+        "FIREBASE_RECAPTCHA_SITE_KEY",
+        "FIREBASE_FUNCTIONS_SENDER",
+        "FIREBASE_FUNCTIONS_TO",
+        "FIREBASE_FUNCTIONS_APP_CHECK_DIAGNOSTICS_UNTIL",
+        "GCP_WORKLOAD_IDENTITY_PROVIDER",
+        "GCP_DEPLOY_SERVICE_ACCOUNT",
+      ].map((name) => [name, `\${{ vars.${name} }}`]),
+    ),
+  });
   assert.deepEqual(workflow.env, { CI: "true", HUSKY: "0" });
   assert.deepEqual(workflow.defaults, { run: { shell: "bash" } });
   assert.deepEqual(
-    deploy.steps.map((step) =>
-      step.run ? { ...step, run: words(step.run) } : step,
-    ),
+    steps.map((step) => (step.run ? { ...step, run: words(step.run) } : step)),
     [
       {
         uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",

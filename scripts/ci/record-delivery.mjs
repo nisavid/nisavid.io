@@ -420,7 +420,7 @@ async function writeLags(records, saw, deps) {
 }
 
 /**
- * Write the records of one run on main, after its validation and deploy jobs have ended.
+ * Write the records of one run on main, after its validation, build, and deploy jobs have ended.
  * @param {object} deps - What the job works with.
  * @param {string} deps.sha - The run's commit.
  * @param {string} deps.runUrl - The address of the run, whose summary holds the detail.
