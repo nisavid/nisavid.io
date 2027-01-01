@@ -1431,7 +1431,7 @@ test("takes the newest listing of each job, once all have ended", async () => {
         job(VALIDATE_JOB, 1, "success"),
         job(BUILD_JOB, 1, polls === 1 ? null : "success"),
         job(DEPLOY_JOB, 1, "failure"),
-        job(DEPLOY_JOB, 2, polls < 3 ? null : "success"),
+        job(DEPLOY_JOB, 2, polls === 2 ? null : "success"),
       ],
     };
   });
