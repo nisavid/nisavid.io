@@ -5,6 +5,7 @@
  */
 
 export const VALIDATE_JOB = "Validate Firebase build";
+export const BUILD_JOB = "Build production site";
 export const DEPLOY_JOB = "Deploy Firebase production";
 export const SUPERSEDED_STEP = "Skip commits superseded on main";
 export const DEPLOY_STEP = "Deploy Hosting and Functions";
@@ -155,13 +156,14 @@ function stepResult(step) {
 /**
  * Judge a run by its jobs, as far as they alone decide.
  * @param {object} validate - The validation job from the workflow jobs API.
+ * @param {object} build - The build job from the same API.
  * @param {object} deploy - The deploy job from the same API.
  * @param {boolean} newest - Whether the run's commit is the head of main.
  * @returns {{outcome: "failed" | "switched off" | "superseded" | "cancelled while waiting", line: Line}
  * | {outcome: "stopped"}
  * | {outcome: "finished", finishedAt: string}} The outcome, with its line where the jobs decide it.
  */
-export function judgeJobs(validate, deploy, newest) {
+export function judgeJobs(validate, build, deploy, newest) {
   const stoppedStep = (steps) =>
     steps.find((step) => stepResult(step) === "stopped");
   const superseded = {
@@ -176,12 +178,18 @@ export function judgeJobs(validate, deploy, newest) {
   if (validate.conclusion !== "success") {
     return failed(stoppedStep(validate.steps), validate);
   }
-  if (deploy.conclusion === "skipped") {
-    return {
-      outcome: "switched off",
-      line: statusLine("failure", SWITCHED_OFF),
-    };
+  const switchedOff = {
+    outcome: "switched off",
+    line: statusLine("failure", SWITCHED_OFF),
+  };
+  // The build is outside the deploy's concurrency group, so a build that did not
+  // succeed is a failed check however it ended, cancellation included.
+  if (build.conclusion === "skipped") return switchedOff;
+  if (build.conclusion !== "success") {
+    return failed(stoppedStep(build.steps), build);
   }
+  // Deploys can be switched off between the build and the deploy.
+  if (deploy.conclusion === "skipped") return switchedOff;
   const { steps } = deploy;
   const cancelled = deploy.conclusion === "cancelled";
   if (

@@ -15,7 +15,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { checkHostingDir } from "./check-hosting-dir.mjs";
+import { checkHostingDir, checkPublishedDir } from "./check-hosting-dir.mjs";
 
 const { listFiles } = createRequire(import.meta.url)(
   "firebase-tools/lib/listFiles.js",
@@ -124,12 +124,37 @@ test("run as a command, checks the site, also through a linked path", (t) => {
     symlinkSync(root, linked);
     t.after(() => rmSync(linked, { force: true }));
     for (const from of [root, linked]) {
-      const result = spawnSync(process.execPath, [join(from, script)], {
-        encoding: "utf8",
-      });
-      assert.equal(result.status, status, `${from}: ${result.stderr}`);
+      for (const [published, expected] of [
+        ["", status],
+        [join(root, "dist"), status],
+        [root, 1],
+      ]) {
+        const result = spawnSync(process.execPath, [join(from, script)], {
+          encoding: "utf8",
+          env: { ...process.env, RESOURCE_DIR: published },
+        });
+        assert.equal(result.status, expected, `${from}: ${result.stderr}`);
+      }
     }
   }
+});
+
+test("refuses a deploy that would publish another folder", (t) => {
+  const { root, dist } = site(t, ["index.html"]);
+  checkPublishedDir(dist, undefined);
+  checkPublishedDir(dist, dist);
+  assert.throws(
+    () => checkPublishedDir(dist, root),
+    /Hosting would publish another folder/u,
+  );
+  assert.throws(
+    () => checkPublishedDir(dist, join(root, "missing")),
+    /ENOENT/u,
+  );
+});
+
+test("Hosting publishes the folder that is checked", () => {
+  assert.equal(hosting.public, "dist");
 });
 
 test("static/ holds nothing the check would refuse", () => {

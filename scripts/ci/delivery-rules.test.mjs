@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import {
+  BUILD_JOB,
   DEPLOY_COMMAND,
   DEPLOY_JOB,
   DEPLOY_STEP,
@@ -46,7 +47,9 @@ const deployJob = (conclusion, ...steps) => ({
   conclusion,
   steps,
 });
-const judge = (deploy, newest = true) => judgeJobs(succeeded, deploy, newest);
+const built = { name: BUILD_JOB, conclusion: "success", steps: [] };
+const judge = (deploy, newest = true) =>
+  judgeJobs(succeeded, built, deploy, newest);
 
 test("sorts each part of a stopped deploy by its log", () => {
   for (const [log, functionPart, pages, line] of [
@@ -158,6 +161,42 @@ test("tells a superseded deploy from one that was cancelled", () => {
   }
 });
 
+test("reads a build that did not succeed as a failed check, however it ended", () => {
+  const build = (conclusion, ...steps) => ({
+    name: BUILD_JOB,
+    conclusion,
+    steps,
+  });
+  const skipped = deployJob("skipped");
+  const judged = (job, newest = true) =>
+    judgeJobs(succeeded, job, skipped, newest);
+  const failedAt = (name) =>
+    `Not delivered: failed at ${name}; production unchanged by this run`;
+
+  for (const label of ["failure", "cancelled", "timed_out"]) {
+    const stopped = judged(build(label, step("Pack the built files", label)));
+    assert.equal(stopped.outcome, "failed");
+    assert.equal(
+      stopped.line.description,
+      failedAt("Pack the built files"),
+      label,
+    );
+  }
+  for (const newest of [true, false]) {
+    for (const unstarted of [[], [step("Set up job", "skipped")]]) {
+      const cancelled = judged(build("cancelled", ...unstarted), newest);
+      assert.equal(cancelled.outcome, "failed");
+    }
+    assert.equal(
+      judged(build("cancelled"), newest).line.description,
+      failedAt(BUILD_JOB),
+    );
+  }
+  assert.equal(judged(build("skipped")).outcome, "switched off");
+  // Deploys switched off after the build had succeeded.
+  assert.equal(judged(build("success")).outcome, "switched off");
+});
+
 test("names the job where no step shows what failed", () => {
   assert.match(
     judge(deployJob("failure")).line.description,
@@ -165,7 +204,7 @@ test("names the job where no step shows what failed", () => {
   );
   const lost = { name: VALIDATE_JOB, conclusion: "cancelled", steps: [] };
   assert.match(
-    judgeJobs(lost, deployJob("skipped"), true).line.description,
+    judgeJobs(lost, built, deployJob("skipped"), true).line.description,
     /failed at Validate Firebase build;/u,
   );
 });
@@ -176,6 +215,7 @@ test("keeps every line within the length of a status and readable again", () => 
       conclusion: "failure",
       steps: [step("x".repeat(200), "failure")],
     },
+    built,
     deployJob("skipped"),
     true,
   ).line.description;

@@ -31,6 +31,8 @@ export default [
       "**/dist/",
       "**/elm-stuff/",
       "functions/lib/",
+      // Written by scripts/ci/functions-manifest.mjs.
+      "**/functions.expected.yaml",
     ],
   },
   ...[
