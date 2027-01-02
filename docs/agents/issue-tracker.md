@@ -225,11 +225,11 @@ including `wayfinder:map`, as under **Create a label**.
   blocker is observed closed. Blockers are the native dependencies plus any
   `Blocked by:` line. An open blocker, an unresolved reference, or unknown
   blocker state excludes a child. So does a hold note whose end condition hasn't
-  been met, or a comment about a wait that isn't over yet. If it's unclear
-  whether the hold or wait is over, the child is excluded. A change to the
-  Linear status alone doesn't decide this, because GitHub is the source for this
-  rule. A reference in the task list or a `Blocked by:` line belongs to this
-  repository only if it is a bare `#<n>`, `nisavid/nisavid.io#<n>`, or
+  been met, or a wait, noted in its body or a comment, that isn't over yet. If
+  it's unclear whether the hold or wait is over, the child is excluded. A change
+  to the Linear status alone doesn't decide this, because GitHub is the source
+  for this rule. A reference in the task list or a `Blocked by:` line belongs to
+  this repository only if it is a bare `#<n>`, `nisavid/nisavid.io#<n>`, or
   `https://github.com/nisavid/nisavid.io/issues/<n>`. Match issue URLs by origin
   and path. Ignore case when matching the owner and repository names. Treat
   every other reference as unresolved. Read only resolved references, by number
@@ -255,7 +255,7 @@ including `wayfinder:map`, as under **Create a label**.
 - **Map status**: after you change a child's Linear status, set the map's too,
   from the table in [Linear statuses](#linear-statuses).
 - **Claim**: `gh issue edit <n> --add-assignee @me`, the session's first write.
-  Reread the claim and blockers afterwards.
+  Reread the claim, blockers, hold notes, and waits afterwards.
 - **Resolve**: as under **Resolve a Wayfinder ticket** in
   [Pass issue text through a file](#pass-issue-text-through-a-file).
 
