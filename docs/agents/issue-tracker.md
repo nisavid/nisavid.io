@@ -8,7 +8,8 @@ This repository is public. Its tickets take one of two routes:
 - **Private tickets** live only in Linear, team `IDV`, with no GitHub issue.
 
 GitHub is the source of truth for public tickets. This file states how to use
-GitHub, and makes no claim about what the integration does.
+GitHub and which Linear status to set, and makes no claim about what the
+integration does.
 
 ## Choosing the route
 
@@ -251,6 +252,8 @@ including `wayfinder:map`, as under **Create a label**.
     each resolved issue's state with `gh issue view <ref> --json state`;
   - each child's body and comments, with the fields under **Read an issue**, for
     hold notes and waits.
+- **Map status**: after you change a child's Linear status, set the map's too,
+  from the table in [Linear statuses](#linear-statuses).
 - **Claim**: `gh issue edit <n> --add-assignee @me`, the session's first write.
   Reread the claim and blockers afterwards.
 - **Resolve**: as under **Resolve a Wayfinder ticket** in
