@@ -40,9 +40,10 @@ or `ready-for-human`) that the triage skill selects. On rejection, make
 `wontfix` the only state label and close the issue as "not planned", with the
 reason in the closing comment. A Linear ticket that the integration links to a
 GitHub issue (by its own link, not a URL in a description) is that issue's
-mirror; triage it only in GitHub.
+mirror. Write its triage labels only in GitHub, and set its status in Linear, as
+[Linear statuses](issue-tracker.md#linear-statuses) says.
 
 **Private route.** Linear's Triage status is intake. Private tickets carry no
-triage labels and no label distinctions. A ticket waiting on information stays
-in Triage. On acceptance, move it to Backlog; on rejection, to Canceled, with
-the reason in a comment.
+triage labels and no label distinctions. A ticket waiting on information goes to
+Backlog. On acceptance, move it to Todo, or to Backlog if something blocks it;
+on rejection, to Canceled, with the reason in a comment.
