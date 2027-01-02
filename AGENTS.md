@@ -211,6 +211,12 @@ Public tickets live in GitHub Issues for `nisavid/nisavid.io`, which is their
 source of truth. Private tickets live only in Linear, team IDV. See
 `docs/agents/issue-tracker.md`.
 
+An issue's Linear status is part of the work. Update it in the same step when
+you mark an issue ready, start, stop, hand over, open a pull request, mark one
+ready for review, turn one back to draft, merge or close one, or finish, and
+when you find the issue blocked. `docs/agents/issue-tracker.md` says which
+status to set and how.
+
 ### Triage labels
 
 Two category labels (`bug`, `enhancement`) and five triage states. See

@@ -32,7 +32,7 @@ use the matching label string from these tables.
 
 ## Triage by route
 
-**Public route.** Triage is recorded only as GitHub labels. A new issue starts
+**Public route.** Triage labels are written only in GitHub. A new issue starts
 at `needs-triage`, unless the task that creates it explicitly supplies its
 triage outcome: a ready label, or `wontfix` with its reason. On acceptance,
 replace `needs-triage` or `needs-info` with the ready label (`ready-for-agent`
@@ -40,9 +40,10 @@ or `ready-for-human`) that the triage skill selects. On rejection, make
 `wontfix` the only state label and close the issue as "not planned", with the
 reason in the closing comment. A Linear ticket that the integration links to a
 GitHub issue (by its own link, not a URL in a description) is that issue's
-mirror; triage it only in GitHub.
+mirror. Set its status in Linear, as
+[Linear statuses](issue-tracker.md#linear-statuses) says.
 
 **Private route.** Linear's Triage status is intake. Private tickets carry no
-triage labels and no label distinctions. A ticket waiting on information stays
-in Triage. On acceptance, move it to Backlog; on rejection, to Canceled, with
-the reason in a comment.
+triage labels and no label distinctions. A ticket waiting on information goes to
+Backlog. On acceptance, move it to Todo, or to Backlog if something blocks it;
+on rejection, to Canceled, with the reason in a comment.
