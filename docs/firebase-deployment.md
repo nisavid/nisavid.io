@@ -595,8 +595,9 @@ The gate can be set to `false` to prevent new production jobs during setup or
 incident handling. Changing it does not stop a deployment that has already
 started.
 
-Do not run the production deploy with `--debug`: the debug output of a failed
-sign-in can contain credentials.
+Do not run the production deploy with `--debug`, or with `DEBUG`,
+`GOOGLE_SDK_NODE_LOGGING` or `NODE_DEBUG` set: the output can then contain
+credentials.
 
 A Delivered line shows that a deploy containing the commit finished, and which
 commit the site served when it was read. It does not show that the commit's
