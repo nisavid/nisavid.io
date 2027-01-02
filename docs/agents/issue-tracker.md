@@ -177,7 +177,8 @@ the hold. Write it before moving the issue to Backlog. A map on hold still gets
 its hold note, and its status follows the map row.
 
 **Assessed issues.** An issue with a recorded intake counts as assessed even
-without a label.
+without a label. An issue with a `wayfinder:` label other than `wayfinder:map`
+counts as assessed, unless it is labeled `needs-triage`.
 
 [Provingkit's tracker page](https://github.com/nisavid/provingkit/blob/main/docs/agents/issue-tracker.md)
 explains these status rules. Where the two pages differ, this repository's page
@@ -222,9 +223,12 @@ including `wayfinder:map`, as under **Create a label**.
 - **Frontier**: the map's open, unassigned children, in map order, whose every
   blocker is observed closed. Blockers are the native dependencies plus any
   `Blocked by:` line. An open blocker, an unresolved reference, or unknown
-  blocker state excludes a child. A reference in the task list or a
-  `Blocked by:` line belongs to this repository only if it is a bare `#<n>`,
-  `nisavid/nisavid.io#<n>`, or
+  blocker state excludes a child. So does a hold note whose end condition hasn't
+  been met, or a comment about a wait that isn't over yet. If it's unclear
+  whether the hold or wait is over, the child is excluded. A change to the
+  Linear status alone doesn't decide this, because GitHub is the source for this
+  rule. A reference in the task list or a `Blocked by:` line belongs to this
+  repository only if it is a bare `#<n>`, `nisavid/nisavid.io#<n>`, or
   `https://github.com/nisavid/nisavid.io/issues/<n>`. Match issue URLs by origin
   and path. Ignore case when matching the owner and repository names. Treat
   every other reference as unresolved. Read only resolved references, by number
@@ -244,7 +248,9 @@ including `wayfinder:map`, as under **Create a label**.
   - each child's native blockers with their state:
     `gh api --paginate repos/nisavid/nisavid.io/issues/<n>/dependencies/blocked_by --jq '.[] | {number, state}'`;
   - each child's `Blocked by:` line, from `gh issue view <n> --json body`, then
-    each resolved issue's state with `gh issue view <ref> --json state`.
+    each resolved issue's state with `gh issue view <ref> --json state`;
+  - each child's body and comments, with the fields under **Read an issue**, for
+    hold notes and waits.
 - **Claim**: `gh issue edit <n> --add-assignee @me`, the session's first write.
   Reread the claim and blockers afterwards.
 - **Resolve**: as under **Resolve a Wayfinder ticket** in
