@@ -8,7 +8,8 @@ This repository is public. Its tickets take one of two routes:
 - **Private tickets** live only in Linear, team `IDV`, with no GitHub issue.
 
 GitHub is the source of truth for public tickets. This file states how to use
-GitHub and which Linear status to set, and makes no claim about what the
+GitHub and which Linear status to set. Apart from what
+[Linear statuses](#linear-statuses) says, it makes no claim about what the
 integration does.
 
 ## Choosing the route
