@@ -132,6 +132,7 @@ jobs:
     outputs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
       sha256: ${{ steps.pack.outputs.sha256 }}
+      settings-sha256: ${{ steps.settings.outputs.settings-sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -147,6 +148,7 @@ jobs:
             pnpm-lock.yaml
             functions/pnpm-lock.yaml
       - name: Validate public configuration
+        id: settings
         run: node scripts/ci/firebase-env.mjs --public
       - name: Install dependencies
         run: |
@@ -249,6 +251,12 @@ jobs:
             echo '### Deployment skipped: a newer commit is on main' >> "$GITHUB_STEP_SUMMARY"
             echo 'The workflow for the current main commit will deploy after its checks pass.' >> "$GITHUB_STEP_SUMMARY"
           fi
+      # The site must have been built with the web settings that this job reads.
+      - name: Check that the web settings match the build
+        if: steps.current-main.outputs.deploy == 'true'
+        env:
+          SETTINGS_SHA256: ${{ needs.build.outputs.settings-sha256 }}
+        run: node scripts/ci/firebase-env.mjs --same-settings "$SETTINGS_SHA256"
       - name: Write Functions parameters
         if: steps.current-main.outputs.deploy == 'true'
         run: node scripts/ci/firebase-env.mjs --write-functions-env

@@ -25,15 +25,19 @@ trusted, before the authentication step as well as after it.
    rehearses the handover of the built files.
 2. **Build production site** runs on `main` while deploys are enabled. It builds
    with the eight public web variables of the `firebase-production` environment
-   (`deployment: false`, so it records no deployment), tests, checks the built
-   site, and uploads `dist/` and `functions/lib/` as one archive, kept for a
-   day. The repository is public, so treat the archive as public: it never holds
-   the Functions parameter file or any credential.
+   (`deployment: false`, so it records no deployment), passes on a SHA-256 of
+   them, tests, checks the built site, and uploads `dist/` and `functions/lib/`
+   as one archive, kept for a day. The repository is public, so treat the
+   archive as public: it never holds the Functions parameter file or any
+   credential.
 3. **Deploy Firebase production** installs from the lockfile with
    `--ignore-scripts`, installs nothing in `functions/`, downloads that run's
    archive, and unpacks it. `scripts/ci/handover.mjs` refuses an archive with
    another SHA-256, with anything besides a built site and compiled functions,
-   or built from another commit. The job does not build, lint, or test.
+   or built from another commit. The job does not build, lint, or test. Before
+   it signs in, it also stops if the eight web variables are no longer the ones
+   the build read. After changing one of them, run all jobs again, not only the
+   failed ones.
 
 Because the Functions packages are not installed there, each deploy logs one
 warning: "Couldn't find firebase-functions package in your source code."

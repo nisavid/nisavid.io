@@ -72,6 +72,17 @@ test("the build job is given the public web values and no others", () => {
   assert.equal(build.if, deploy.if);
 });
 
+test("the build job passes on a digest of the web values it read", () => {
+  assert.equal(
+    build.outputs["settings-sha256"],
+    "${{ steps.settings.outputs.settings-sha256 }}",
+  );
+  assert.equal(
+    build.steps.find((step) => step.id === "settings").run,
+    "node scripts/ci/firebase-env.mjs --public",
+  );
+});
+
 const superseded = String.raw`
 current_main="$(git ls-remote --exit-code origin refs/heads/main | cut -f 1)"
 if [ "$current_main" = "$GITHUB_SHA" ]; then
@@ -156,6 +167,14 @@ test("the deploy job runs exactly these steps", () => {
         name: "Skip commits superseded on main",
         id: "current-main",
         run: words(superseded),
+      },
+      {
+        name: "Check that the web settings match the build",
+        if: current,
+        env: {
+          SETTINGS_SHA256: "${{ needs.build.outputs.settings-sha256 }}",
+        },
+        run: 'node scripts/ci/firebase-env.mjs --same-settings "$SETTINGS_SHA256"',
       },
       {
         name: "Write Functions parameters",

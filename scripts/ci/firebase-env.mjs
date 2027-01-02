@@ -1,4 +1,5 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 const publicVariables = [
@@ -29,6 +30,29 @@ export function publicEnvironment(env, projectId) {
   requireLines(env, publicVariables);
   if (env.FIREBASE_PROJECT_ID !== projectId) {
     throw new Error("FIREBASE_PROJECT_ID must match .firebaserc.");
+  }
+}
+
+/**
+ * Digest the public web values, so that one job can tell another what it read.
+ * @param {object} env - The job's environment.
+ * @returns {string} The SHA-256, in hex, of the names and values in a fixed order.
+ */
+export function publicDigest(env) {
+  const values = publicVariables.map((name) => [name, env[name] ?? null]);
+  return createHash("sha256").update(JSON.stringify(values)).digest("hex");
+}
+
+/**
+ * Refuse to publish a site built from other public web values than these.
+ * @param {object} env - The deployment environment.
+ * @param {string | undefined} built - The digest that the build passed on.
+ */
+export function sameSettings(env, built) {
+  if (built !== publicDigest(env)) {
+    throw new Error(
+      "The web settings changed after the build, or the build did not pass them on. Run all jobs again.",
+    );
   }
 }
 
@@ -82,8 +106,17 @@ if (
   const { projects } = JSON.parse(
     readFileSync(new URL("../../.firebaserc", import.meta.url), "utf8"),
   );
-  if (process.argv.includes("--public")) {
+  const compare = process.argv.indexOf("--same-settings");
+  if (compare >= 0) {
+    sameSettings(process.env, process.argv[compare + 1]);
+  } else if (process.argv.includes("--public")) {
     publicEnvironment(process.env, projects.default);
+    if (process.env.GITHUB_OUTPUT) {
+      appendFileSync(
+        process.env.GITHUB_OUTPUT,
+        `settings-sha256=${publicDigest(process.env)}\n`,
+      );
+    }
   } else {
     const contents = firebaseEnvironment(process.env, projects.default);
     if (process.argv.includes("--write-functions-env")) {
